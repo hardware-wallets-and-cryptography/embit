@@ -61,6 +61,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `slip39.Share.mnemonic()` padded 160- and 240-bit shares, whose value needs
+  no padding, with an extra word, producing a mnemonic that does not parse.
+  Shares of the 128 and 256 bits that `ShareSet.generate_shares()` creates are
+  unchanged.
 - Mutable default arguments were shared between instances: every
   `InputScope()`, `OutputScope()`, `PSBT()` and Liquid scope created without
   `unknown` used the same dict, so an unknown key parsed into one made the next

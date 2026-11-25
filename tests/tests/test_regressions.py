@@ -210,3 +210,15 @@ class RegressionTest(TestCase):
         self.assertEqual(Witness().items, [])
         AllowedDerivation().indexes[0].append(2)
         self.assertEqual(AllowedDerivation().indexes, [[0, 1], None])
+
+    def test_slip39_share_without_padding(self):
+        """mnemonic() added 10 bits of padding to 160-bit shares, which need
+        none, and produced 24 words that don't parse back."""
+        data = [5, 6, 7, 8] + [i * 37 % 1024 for i in range(16)]
+        share = " ".join(
+            SLIP39_WORDS[i] for i in data + rs1024_create_checksum(b"shamir", data)
+        )
+        parsed = Share.parse(share)
+        self.assertEqual(parsed.share_bit_length, 160)
+        self.assertEqual(parsed.mnemonic(), share)
+        self.assertEqual(Share.parse(parsed.mnemonic()).value, parsed.value)
