@@ -67,6 +67,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `v:pk(K)` were accepted and produced outputs whose script path can't be
   spent, and `multi_a(1)` raised `IndexError` when the output script was
   computed.
+- `tr()` descriptors whose multipath keys have different numbers of branches,
+  such as `<0;1>` and `<2;3;4>`, raise `DescriptorError`, as BIP389 requires.
+  They parsed and failed only when the extra branch was derived. Keys without
+  a multipath specifier still combine with any length.
 - `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
   of `RuntimeError` on truncated input, and reject integers that are not in
   their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's
