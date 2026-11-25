@@ -61,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Mutable default arguments were shared between instances: every
+  `InputScope()`, `OutputScope()`, `PSBT()` and Liquid scope created without
+  `unknown` used the same dict, so an unknown key parsed into one made the next
+  report "Duplicated key", and `Transaction()` instances shared their `vin` and
+  `vout` lists. Defaults are created per instance now.
 - Liquid PSET issuance value, inflation keys amount and input value fields
   must be 8 bytes and the output blinder index 4 bytes; longer values parsed
   and then failed to serialize with `OverflowError`. They raise `PSBTError`.

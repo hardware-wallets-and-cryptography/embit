@@ -28,7 +28,9 @@ class KeyOrigin:
 
 class AllowedDerivation(DescriptorBase):
     # xpub/<0;1>/* - <0;1> is a set of allowed branches, wildcard * is stored as None
-    def __init__(self, indexes=[[0, 1], None]):
+    def __init__(self, indexes=None):
+        if indexes is None:
+            indexes = [[0, 1], None]
         # check only one wildcard
         if (
             len(

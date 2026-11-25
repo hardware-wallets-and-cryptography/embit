@@ -162,8 +162,8 @@ class DerivationPath(EmbitBase):
 class PSBTScope(EmbitBase):
     V2_FIELDS = ()
 
-    def __init__(self, unknown: dict = {}):
-        self.unknown = unknown
+    def __init__(self, unknown: dict | None = None):
+        self.unknown = {} if unknown is None else unknown
         self.parse_unknowns()
 
     def write_to(self, stream, skip_separator=False, **kwargs) -> int:
@@ -224,7 +224,9 @@ class InputScope(PSBTScope):
     # PSBT_IN_PREVIOUS_TXID, PSBT_IN_OUTPUT_INDEX, PSBT_IN_SEQUENCE value sizes
     OUTPOINT_FIELD_SIZES = {b"\x0e": 32, b"\x0f": 4, b"\x10": 4}
 
-    def __init__(self, unknown: dict = {}, vin=None, compress=CompressMode.KEEP_ALL):
+    def __init__(
+        self, unknown: dict | None = None, vin=None, compress=CompressMode.KEEP_ALL
+    ):
         self.compress = compress
         self.txid = None
         self.vout = None
@@ -235,7 +237,7 @@ class InputScope(PSBTScope):
             self.txid = vin.txid
             self.vout = vin.vout
             self.sequence = vin.sequence
-        self.unknown = unknown
+        self.unknown = {} if unknown is None else unknown
         self.non_witness_utxo = None
         self.witness_utxo = None
         self._utxo = None
@@ -671,7 +673,9 @@ class InputScope(PSBTScope):
 class OutputScope(PSBTScope):
     V2_FIELDS = (b"\x03", b"\x04")
 
-    def __init__(self, unknown: dict = {}, vout=None, compress=CompressMode.KEEP_ALL):
+    def __init__(
+        self, unknown: dict | None = None, vout=None, compress=CompressMode.KEEP_ALL
+    ):
         self.compress = compress
         self.value = None
         self.script_pubkey = None
@@ -680,7 +684,7 @@ class OutputScope(PSBTScope):
         if vout is not None:
             self.value = vout.value
             self.script_pubkey = vout.script_pubkey
-        self.unknown = unknown
+        self.unknown = {} if unknown is None else unknown
         self.redeem_script = None
         self.witness_script = None
         self.bip32_derivations = OrderedDict()
@@ -829,7 +833,7 @@ class PSBT(EmbitBase):
     # Every PSBTv2 output must have PSBT_OUT_AMOUNT and PSBT_OUT_SCRIPT
     _V2_OUTPUT_FIELDS_REQUIRED = True
 
-    def __init__(self, tx=None, unknown={}, version=None):
+    def __init__(self, tx=None, unknown=None, version=None):
         self.version = version  # None for v0
         self.inputs = []
         self.outputs = []
@@ -839,7 +843,7 @@ class PSBT(EmbitBase):
         if tx is not None:
             self.parse_tx(tx)
 
-        self.unknown = unknown
+        self.unknown = {} if unknown is None else unknown
         self.xpubs = OrderedDict()
         self.parse_unknowns()
 

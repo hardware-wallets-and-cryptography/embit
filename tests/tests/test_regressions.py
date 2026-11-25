@@ -6,13 +6,18 @@ returned an unusable value.
 """
 
 from binascii import hexlify
+from io import BytesIO
 from unittest import TestCase
 
 from embit import base58, ec
 from embit.base import EmbitError
 from embit.bip32 import HARDENED_INDEX, HDError, HDKey, parse_path
 from embit.descriptor import Descriptor
+from embit.descriptor.arguments import AllowedDerivation
 from embit.descriptor.errors import DescriptorError
+from embit.psbt import PSBT, InputScope, OutputScope
+from embit.script import Witness
+from embit.transaction import Transaction, TransactionInput
 from embit.script import address_to_scriptpubkey
 from embit.slip39 import Share, ShareSet, rs1024_create_checksum
 from embit.wordlists.slip39 import SLIP39_WORDS
@@ -185,3 +190,23 @@ class RegressionTest(TestCase):
         )
         with self.assertRaises(ValueError):
             ShareSet.recover_mnemonic([mine.mnemonic(), other.mnemonic()])
+
+    def test_mutable_defaults_are_not_shared(self):
+        """D7: default dicts and lists were shared by every instance, so state
+        leaked between unrelated objects."""
+        for cls in (InputScope, OutputScope, PSBT):
+            a, b = cls(), cls()
+            self.assertTrue(a.unknown is not b.unknown)
+            a.unknown[b"\xfc"] = b"x"
+            self.assertEqual(cls().unknown, {})
+        # an unknown key read into one scope made the next one report a duplicate
+        InputScope().read_value(BytesIO(b"\x01x"), b"\xf0")
+        InputScope().read_value(BytesIO(b"\x01y"), b"\xf0")
+        tx = Transaction()
+        tx.vin.append(TransactionInput(bytes(32), 0))
+        self.assertEqual(Transaction().vin, [])
+        self.assertEqual(Transaction().vout, [])
+        Witness().items.append(b"x")
+        self.assertEqual(Witness().items, [])
+        AllowedDerivation().indexes[0].append(2)
+        self.assertEqual(AllowedDerivation().indexes, [[0, 1], None])

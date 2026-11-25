@@ -94,8 +94,8 @@ class Script(EmbitBase):
 
 
 class Witness(EmbitBase):
-    def __init__(self, items=[]):
-        self.items = items[:]
+    def __init__(self, items=None):
+        self.items = [] if items is None else items[:]
 
     def write_to(self, stream):
         res = stream.write(compact.to_bytes(len(self.items)))
