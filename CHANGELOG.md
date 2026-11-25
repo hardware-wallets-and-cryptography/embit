@@ -61,6 +61,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Liquid `LTransaction.parse()`, `read_from()` and `read_vout()` accepted
+  truncated fixed-size fields and proofs, returning a transaction that does not
+  serialize back to its input. They raise `TransactionError` now, also for a
+  witness flag other than 0 or 1.
 - `slip39.ShareSet.recover()` raised `IndexError` for a share whose group
   index is not below the group count. The group index is the share's x
   coordinate, which the SLIP-0039 reference implementation accepts.

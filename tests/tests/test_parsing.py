@@ -20,6 +20,8 @@ from embit.liquid.transaction import (
     LTransactionInput,
     LTransactionOutput,
     Proof,
+    RangeProof,
+    TxOutWitness,
 )
 from embit.script import Script, Witness
 from embit.transaction import (
@@ -263,6 +265,34 @@ class ParsingTest(TestCase):
             with self.assertRaises(DescriptorError):
                 Descriptor.from_string(desc)
             self.assertTrue(clock() - start < 1)
+
+    def test_liquid_transaction_fields_are_complete(self):
+        # Short reads of fixed fields and proofs were accepted: a truncated
+        # transaction parsed with a shorter locktime, proof or asset.
+        tx = LTransaction(
+            vin=[LTransactionInput(bytes(range(32)), 1, Script(b""))],
+            vout=[
+                LTransactionOutput(bytes([1]) + bytes(range(32)), 42, Script(b"\x51")),
+                LTransactionOutput(
+                    b"\x0a" + bytes(32),
+                    b"\x08" + bytes(32),
+                    Script(b""),
+                    ecdh_pubkey=b"\x02" + bytes(32),
+                ),
+            ],
+        )
+        tx.vout[1].witness = TxOutWitness(Proof(b"\x01\x02"), RangeProof(bytes(10)))
+        raw = tx.serialize()
+        self.assertEqual(LTransaction.parse(raw).serialize(), raw)
+        for n in range(len(raw)):
+            with self.assertRaises((EmbitError, ValueError)):
+                LTransaction.parse(raw[:n])
+            with self.assertRaises((EmbitError, ValueError)):
+                LTransaction.read_vout(BytesIO(raw[:n]), 0)
+        # the witness flag is 0 or 1
+        for flag in (b"\x02", b"\xff"):
+            with self.assertRaises(TransactionError):
+                LTransaction.parse(raw[:4] + flag + raw[5:])
 
     def test_witness(self):
         for items in ([], [b""], [b"", b"abc", b""]):
