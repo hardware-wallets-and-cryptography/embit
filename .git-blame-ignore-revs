@@ -1,0 +1,6 @@
+# Formatting-only commits, skipped by `git blame`.
+# Use locally with: git config blame.ignoreRevsFile .git-blame-ignore-revs
+# GitHub's blame view reads this file automatically.
+
+# style: format src and tests with black 26.3.1
+6d208d279caf4a0db2e1abf9b24fc081d280989c
