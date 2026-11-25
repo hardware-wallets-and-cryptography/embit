@@ -10,6 +10,7 @@ from embit.transaction import SIGHASH, Transaction, TransactionInput, Transactio
 from io import BytesIO
 from binascii import unhexlify
 from .test_psbt import _fee_attack_fixture
+from .test_psbt_versions import key_value
 
 
 def _witness_only_fixture(types=("p2tr", "p2tr")):
@@ -586,3 +587,37 @@ class TaprootTest(TestCase):
                     else:
                         view.sign_with(keys[target], sigs)
                 self.assertEqual(_released_witnesses(sigs), [])
+
+    def test_taproot_input_field_sizes(self):
+        """BIP371 signatures are 64 or 65 bytes, and a leaf script is keyed by
+        a BIP341 control block of 33 + 32m bytes (m <= 128) and ends with its
+        leaf version. Any size used to be accepted."""
+        xonly = unhexlify(
+            "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        )
+        script_sig_key = b"\x14" + xonly + bytes(32)
+        cases = []
+        for size, valid in ((64, True), (65, True), (0, False), (63, False)):
+            cases.append((b"\x13", bytes(size), valid))
+            cases.append((script_sig_key, bytes(size), valid))
+        cases.append((script_sig_key, bytes(66), False))
+        for size, valid in (
+            (33, True),
+            (65, True),
+            (33 + 32 * 128, True),
+            (0, False),
+            (32, False),
+            (34, False),
+            (96, False),
+            (98, False),
+            (33 + 32 * 129, False),
+        ):
+            cases.append((b"\x15" + bytes(size), b"\x51\xc0", valid))
+        cases.append((b"\x15" + bytes(33), b"", False))
+        for key, value, valid in cases:
+            data = key_value(key, value) + b"\x00"
+            if valid:
+                InputScope.read_from(BytesIO(data))
+            else:
+                with self.assertRaises(PSBTError):
+                    InputScope.read_from(BytesIO(data))

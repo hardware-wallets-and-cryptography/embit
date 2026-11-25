@@ -109,6 +109,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   timestamp of at least 500000000 and `PSBT_IN_REQUIRED_HEIGHT_LOCKTIME` a
   4-byte block height from 1 to 499999999, as BIP370 and Bitcoin Core require.
   Any value was kept as an unknown field before.
+- PSBT and PSET inputs raise `PSBTError` in `PSBT.parse()` and
+  `PSBTView.input()` for a `PSBT_IN_TAP_KEY_SIG` or `PSBT_IN_TAP_SCRIPT_SIG`
+  signature that is not 64 or 65 bytes, and for a `PSBT_IN_TAP_LEAF_SCRIPT`
+  whose control block is not 33 + 32m bytes with m at most 128 or whose value
+  lacks the leaf version (BIP371, BIP341). Such fields were accepted. Malformed
+  control blocks that used to fail later with another error, such as `ECError`,
+  now raise `PSBTError`.
 
 ### Fixed
 

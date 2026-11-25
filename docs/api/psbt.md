@@ -46,6 +46,11 @@ input's `unknown` fields. The lock time that signatures commit to is
 `PSBT_GLOBAL_FALLBACK_LOCKTIME`, or 0 without it; the required lock times are
 not taken into account.
 
+In PSBTv0 and PSBTv2 alike, BIP371's Taproot signatures (`PSBT_IN_TAP_KEY_SIG`,
+`PSBT_IN_TAP_SCRIPT_SIG`) must be 64 or 65 bytes. A `PSBT_IN_TAP_LEAF_SCRIPT`
+key must hold a BIP341 control block of 33 + 32m bytes with m at most 128, and
+its value must end with a leaf version. Otherwise parsing raises `PSBTError`.
+
 `InputScope.signing_script` checks redeem/witness-script commitments. These
 checks prevent substituting a script inconsistent with the supplied UTXO, but
 do not authenticate a witness-only amount.
@@ -213,7 +218,8 @@ cryptography, access a network, broadcast transactions, or use real funds.
 - [test_taproot.py](../../tests/tests/test_taproot.py): Taproot-only PSBTs are
   accepted without previous transactions, mixed inputs and ANYONECANPAY still
   require them, present proofs are still checked, and a false amount or script
-  invalidates every Taproot signature.
+  invalidates every Taproot signature. Taproot signatures and control blocks
+  must have valid sizes.
 
 The evidence tests **pass when they demonstrate unsafe witness-only use through
 the explicit unchecked option**. Separate default-API tests reject both attack
