@@ -193,6 +193,19 @@ class PSBTTest(TestCase):
         self.assertEqual(str(error.exception), "Missing non_witness_utxo")
         self.assertTrue(all(not inp.partial_sigs for inp in honest.inputs))
 
+    def test_defaults_reverify_mutated_utxo(self):
+        root, honest, requests = _fee_attack_fixture()
+        self.assertTrue(honest.verify())
+        honest.inputs[1].witness_utxo = requests[0].inputs[1].witness_utxo
+        for operation in (honest.fee, lambda: honest.sign_with(root)):
+            with self.assertRaises(PSBTError) as error:
+                operation()
+            self.assertEqual(
+                str(error.exception),
+                "Witness UTXO does not match previous transaction",
+            )
+        self.assertTrue(all(not inp.partial_sigs for inp in honest.inputs))
+
     def test_defaults_reject_wrong_previous_transaction(self):
         root, honest, _ = _fee_attack_fixture()
         honest.inputs[1].non_witness_utxo = honest.inputs[0].non_witness_utxo
@@ -204,6 +217,16 @@ class PSBTTest(TestCase):
                 "Previous txid doesn't match non_witness_utxo txid",
             )
         self.assertTrue(all(not inp.partial_sigs for inp in honest.inputs))
+
+    def test_defaults_reject_invalid_previous_output_index(self):
+        root, honest, _ = _fee_attack_fixture()
+        for index in (-1, 1, 0x100000000):
+            request = PSBT.parse(honest.serialize())
+            request.inputs[1].vout = index
+            for operation in (request.fee, lambda: request.sign_with(root)):
+                with self.assertRaises(PSBTError):
+                    operation()
+            self.assertTrue(all(not inp.partial_sigs for inp in request.inputs))
 
     def test_segwit_v0_signature_mixing_evidence(self):
         """The explicit unchecked path remains unsafe for offline fee approval."""
@@ -232,6 +255,26 @@ class PSBTTest(TestCase):
                     operation()
                 self.assertEqual(str(error.exception), "Missing non_witness_utxo")
                 self.assertTrue(all(not inp.partial_sigs for inp in request.inputs))
+
+    def test_verify_rejects_conflicting_witness_utxo(self):
+        root, honest, requests = _fee_attack_fixture()
+        for conflict in ("amount", "script"):
+            request = PSBT.parse(honest.serialize())
+            request.inputs[1].witness_utxo = (
+                requests[0].inputs[1].witness_utxo
+                if conflict == "amount"
+                else TransactionOutput(
+                    100_000_000, script.p2wpkh(root.derive([2]).get_public_key())
+                )
+            )
+            for compress in (CompressMode.KEEP_ALL, CompressMode.PARTIAL):
+                parsed = PSBT.parse(request.serialize(), compress=compress)
+                with self.assertRaises(PSBTError) as error:
+                    parsed.verify()
+                self.assertEqual(
+                    str(error.exception),
+                    "Witness UTXO does not match previous transaction",
+                )
 
     def test_verified_fee_before_signing(self):
         root, honest, _ = _fee_attack_fixture()

@@ -313,6 +313,7 @@ class InputScope(PSBTScope):
         https://blog.trezor.io/details-of-firmware-updates-for-trezor-one-version-1-9-1-and-trezor-model-t-version-2-3-1-1eba8f60f2dd
         For legacy txs we need to verify it to calculate fee.
         """
+        self._verified = False
         if self.non_witness_utxo or self._txhash:
             txid = (
                 bytes(reversed(self._txhash))
@@ -320,6 +321,23 @@ class InputScope(PSBTScope):
                 else self.non_witness_utxo.txid()
             )
             if self.txid == txid:
+                if self.vout is None or self.vout < 0 or self.vout > 0xFFFFFFFF:
+                    raise PSBTError("Invalid previous output index")
+                if self._utxo is None and (
+                    self.non_witness_utxo is None
+                    or self.vout >= len(self.non_witness_utxo.vout)
+                ):
+                    raise PSBTError("Previous output index out of range")
+                previous_output = (
+                    self._utxo
+                    if self._utxo is not None
+                    else self.non_witness_utxo.vout[self.vout]
+                )
+                if (
+                    self.witness_utxo is not None
+                    and self.witness_utxo.serialize() != previous_output.serialize()
+                ):
+                    raise PSBTError("Witness UTXO does not match previous transaction")
                 self._verified = True
                 return True
             else:
