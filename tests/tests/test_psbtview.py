@@ -177,6 +177,25 @@ class PSBTViewTest(TestCase):
         )
         self.assertEqual(sigs.getvalue(), b"")
 
+    def test_merged_cached_output_keeps_its_transaction_hash(self):
+        root, honest, _ = _fee_attack_fixture()
+        forged = PSBT.parse(honest.serialize())
+        forged.inputs[0].non_witness_utxo.vout[0].value = 20_000
+        forged.inputs[0].witness_utxo.value = 20_000
+        for compress in (CompressMode.PARTIAL, CompressMode.KEEP_ALL):
+            extra = PSBT.parse(forged.serialize(), compress=compress).inputs[0]
+            view = PSBTView.view(
+                BytesIO(honest.serialize()), compress=CompressMode.PARTIAL
+            )
+            sigs = BytesIO()
+            with self.assertRaises(PSBTError) as error:
+                view.sign_input(0, root, sigs, extra_scope_data=extra)
+            self.assertEqual(
+                str(error.exception),
+                "Previous txid doesn't match non_witness_utxo txid",
+            )
+            self.assertEqual(sigs.getvalue(), b"")
+
     def _verified_fee(self, view):
         """Preflight every input before fee approval or any signature output."""
         view.verify()

@@ -255,13 +255,22 @@ class InputScope(PSBTScope):
         self.taproot_scripts = OrderedDict()
 
     def update(self, other):
+        self._verified = False
         self.txid = other.txid or self.txid
         self.vout = other.vout if other.vout is not None else self.vout
         self.sequence = other.sequence if other.sequence is not None else self.sequence
         self.unknown.update(other.unknown)
-        self.non_witness_utxo = other.non_witness_utxo or self.non_witness_utxo
+        if (
+            other.non_witness_utxo is not None
+            or other._utxo is not None
+            or other._txhash is not None
+        ):
+            # A selected output, its commitment, and its transaction hash are one proof.
+            self.non_witness_utxo = other.non_witness_utxo
+            self._utxo = other._utxo
+            self._txhash = other._txhash
+            self._utxo_commitment = other._utxo_commitment
         self.witness_utxo = other.witness_utxo or self.witness_utxo
-        self._utxo = other._utxo or self._utxo
         self.partial_sigs.update(other.partial_sigs)
         self.sighash_type = (
             other.sighash_type if other.sighash_type is not None else self.sighash_type
