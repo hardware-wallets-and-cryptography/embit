@@ -302,6 +302,31 @@ class PSBTVersionTest(TestCase):
         self.assertEqual(out.value, 1000)
         self.assertEqual(out.script_pubkey, Script(b"\x51"))
 
+    def test_v2_outpoint_fields_are_unique_and_fixed_size(self):
+        """One fixed-size value per outpoint key, as PSBTView pins them."""
+        fields = [
+            (b"\x0e", bytes(range(32))),
+            (b"\x0f", (3).to_bytes(4, "little")),
+            (b"\x10", (4).to_bytes(4, "little")),
+        ]
+        for key, value in fields:
+            valid = b"".join(key_value(k, v) for k, v in fields)
+            cases = [(valid + key_value(key, value), "Duplicated")]
+            for bad in (value[:-1], value + b"\x00"):
+                data = b"".join(
+                    key_value(k, bad if k == key else v) for k, v in fields
+                )
+                cases.append((data, "Invalid"))
+            for data, kind in cases:
+                expected = (
+                    "Duplicated previous outpoint field"
+                    if kind == "Duplicated"
+                    else "Invalid previous outpoint field length"
+                )
+                with self.assertRaises(PSBTError) as error:
+                    InputScope.read_from(BytesIO(data + b"\x00"), version=2)
+                self.assertEqual(str(error.exception), expected)
+
     def test_v2_fields_reject_key_data(self):
         fields = [
             (InputScope, b"\x0e\x00", bytes(32)),

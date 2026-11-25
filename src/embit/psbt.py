@@ -190,12 +190,16 @@ class InputScope(PSBTScope):
     TX_CLS = Transaction
     TXOUT_CLS = TransactionOutput
     V2_FIELDS = (b"\x0e", b"\x0f", b"\x10", b"\x11", b"\x12")
+    # PSBT_IN_PREVIOUS_TXID, PSBT_IN_OUTPUT_INDEX, PSBT_IN_SEQUENCE value sizes
+    OUTPOINT_FIELD_SIZES = {b"\x0e": 32, b"\x0f": 4, b"\x10": 4}
 
     def __init__(self, unknown: dict = {}, vin=None, compress=CompressMode.KEEP_ALL):
         self.compress = compress
         self.txid = None
         self.vout = None
         self.sequence = None
+        # outpoint keys parsed so far; a vin argument doesn't count
+        self._outpoint_keys = set()
         if vin is not None:
             self.txid = vin.txid
             self.vout = vin.vout
@@ -423,12 +427,20 @@ class InputScope(PSBTScope):
             else:
                 raise PSBTError("Duplicated final scriptwitness")
 
-        elif k == b"\x0e":
-            self.txid = bytes(reversed(v))
-        elif k == b"\x0f":
-            self.vout = int.from_bytes(v, "little")
-        elif k == b"\x10":
-            self.sequence = int.from_bytes(v, "little")
+        # PSBTv2 outpoint and sequence: exactly one value per key, fixed size.
+        # A second value could otherwise differ from the one signatures use.
+        elif k in self.OUTPOINT_FIELD_SIZES:
+            if k in self._outpoint_keys:
+                raise PSBTError("Duplicated previous outpoint field")
+            if len(v) != self.OUTPOINT_FIELD_SIZES[k]:
+                raise PSBTError("Invalid previous outpoint field length")
+            self._outpoint_keys.add(k)
+            if k == b"\x0e":
+                self.txid = bytes(reversed(v))
+            elif k == b"\x0f":
+                self.vout = int.from_bytes(v, "little")
+            else:
+                self.sequence = int.from_bytes(v, "little")
 
         # PSBT_IN_TAP_KEY_SIG
         elif k[0] == 0x13:
