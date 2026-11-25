@@ -99,3 +99,24 @@ class RegressionTest(TestCase):
         for payload in (b"\x30" + h, b""):
             with self.assertRaises(EmbitError):
                 address_to_scriptpubkey(base58.encode_check(payload))
+
+    def test_uppercase_bech32_address(self):
+        """BIP173 allows all-uppercase addresses; they were rejected because
+        the human-readable part was compared in upper case."""
+        for addr, script in (
+            (
+                "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+                "0014751e76e8199196d454941c45d1b3a323f1433bd6",
+            ),
+            (
+                "TB1QRP33G0Q5C5TXSP9ARYSRX4K6ZDKFS4NCE4XJ0GDCCCEFVPYSXF3Q0SL5K7",
+                "00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262",
+            ),
+        ):
+            for s in (addr, addr.lower()):
+                self.assertEqual(
+                    hexlify(address_to_scriptpubkey(s).data).decode(), script
+                )
+            # mixed case stays invalid
+            with self.assertRaises(EmbitError):
+                address_to_scriptpubkey(addr[:3].lower() + addr[3:])

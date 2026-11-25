@@ -194,7 +194,8 @@ def address_to_scriptpubkey(addr):
             elif prefix == net["p2sh"]:
                 return Script(b"\xa9\x14" + data[1:] + b"\x87")
         raise EmbitError("Unknown base58 address prefix")
-    hrp = addr.split("1")[0]
+    # the human-readable part ends at the last "1", in either case
+    hrp = addr[: addr.rfind("1")].lower()
     ver, data = bech32.decode(hrp, addr)
     if ver not in [0, 1] or len(data) not in [20, 32]:
         raise EmbitError("Invalid bech32 address")
