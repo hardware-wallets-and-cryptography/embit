@@ -1,12 +1,18 @@
 from unittest import TestCase
 from embit.bip32 import HDKey
 from embit.networks import NETWORKS
-from embit.script import p2tr, p2wpkh, address_to_scriptpubkey
+from embit.script import Script, p2tr, p2wpkh, address_to_scriptpubkey
 from embit.descriptor import Descriptor
 from embit.psbt import CompressMode, DerivationPath, InputScope, PSBT, PSBTError
 from embit.psbtview import PSBTView
 from embit.ec import PrivateKey, SchnorrSig, PublicKey
-from embit.transaction import SIGHASH, Transaction, TransactionInput, TransactionOutput
+from embit.transaction import (
+    SIGHASH,
+    Transaction,
+    TransactionError,
+    TransactionInput,
+    TransactionOutput,
+)
 from io import BytesIO
 from binascii import unhexlify
 from .test_psbt import _fee_attack_fixture
@@ -621,3 +627,16 @@ class TaprootTest(TestCase):
             else:
                 with self.assertRaises(PSBTError):
                     InputScope.read_from(BytesIO(data))
+
+    def test_single_sighash_needs_an_output(self):
+        """BIP341 fails SIGHASH_SINGLE when no output has the input's index;
+        Transaction.sighash_taproot() raised IndexError."""
+        tx = Transaction(
+            vin=[TransactionInput(bytes(32), 0), TransactionInput(bytes(32), 1)],
+            vout=[TransactionOutput(1000, Script(b"\x51"))],
+        )
+        scripts = [Script(b"\x51\x20" + bytes(32))] * 2
+        for sighash in (SIGHASH.SINGLE, SIGHASH.SINGLE | SIGHASH.ANYONECANPAY):
+            tx.sighash_taproot(0, scripts, [1000, 1000], sighash=sighash)
+            with self.assertRaises(TransactionError):
+                tx.sighash_taproot(1, scripts, [1000, 1000], sighash=sighash)

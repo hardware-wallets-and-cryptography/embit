@@ -862,7 +862,9 @@ class PSBTView:
         h.update(bytes([2 * ext_flag + int(annex is not None)]))
         if anyonecanpay:
             vin = self.vin(input_index)
-            h.update(vin.serialize())
+            # the outpoint only: BIP341 adds amount, script and sequence below
+            h.update(bytes(reversed(vin.txid)))
+            h.update(vin.vout.to_bytes(4, "little"))
             h.update(values[input_index].to_bytes(8, "little"))
             h.update(script_pubkeys[input_index].serialize())
             h.update(vin.sequence.to_bytes(4, "little"))
@@ -871,7 +873,7 @@ class PSBTView:
         if annex is not None:
             h.update(hashes.sha256(compact.to_bytes(len(annex)) + annex))
         if sh == SIGHASH.SINGLE:
-            h.update(self.vout(input_index).serialize())
+            h.update(hashes.sha256(self.vout(input_index).serialize()))
         if script is not None:
             h.update(
                 hashes.tagged_hash(
