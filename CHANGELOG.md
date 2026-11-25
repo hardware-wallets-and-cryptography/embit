@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `embit.util.key.generate_privkey()` drew keys from the non-cryptographic
+  `random` module. Nothing in embit calls it; it uses `misc.secure_randint()`
+  (the OS random source) now.
 - Bare `except:` clauses (backend detection, `repr()`, Liquid unblinding)
   also caught `KeyboardInterrupt` and `SystemExit`; they catch `ImportError` or
   `Exception` now.
