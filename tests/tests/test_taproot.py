@@ -302,3 +302,29 @@ class TaprootTest(TestCase):
                             sig, honest.sighash(0, sighash=SIGHASH.DEFAULT)
                         )
                     )
+
+    def test_psbt_tapkey_missing_utxo_raises_psbt_error(self):
+        root, psbt, _ = _fee_attack_fixture()
+        psbt.inputs[0].non_witness_utxo = None
+        psbt.inputs[0].witness_utxo = None
+        for verify_utxos in (True, False):
+            with self.assertRaises(PSBTError):
+                psbt.sign_input_with_tapkey(
+                    root.derive([0]).key, 0, verify_utxos=verify_utxos
+                )
+        self.assertIsNone(psbt.inputs[0].final_scriptwitness)
+        self.assertIsNone(psbt.inputs[0].taproot_key_sig)
+
+    def test_psbtview_tapkey_missing_utxo_raises_psbt_error(self):
+        root, psbt, _ = _fee_attack_fixture()
+        psbt.inputs[0].non_witness_utxo = None
+        psbt.inputs[0].witness_utxo = None
+        view = PSBTView.view(BytesIO(psbt.serialize()))
+        scope = view.input(0)
+        for verify_utxos in (True, False):
+            with self.assertRaises(PSBTError):
+                view.sign_input_with_tapkey(
+                    root.derive([0]).key, 0, inp=scope, verify_utxos=verify_utxos
+                )
+        self.assertIsNone(scope.final_scriptwitness)
+        self.assertFalse(scope.taproot_sigs)

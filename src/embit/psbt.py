@@ -314,6 +314,8 @@ class InputScope(PSBTScope):
 
     @property
     def is_taproot(self):
+        if self.utxo is None:
+            raise PSBTError("Missing input UTXO")
         return self.utxo.script_pubkey.script_type() == "p2tr"
 
     def _has_signing_key(self, sec, pkh):
