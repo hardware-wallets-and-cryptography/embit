@@ -1,7 +1,7 @@
 import sys
 from unittest import TestCase, skipUnless
 from embit.psbtview import PSBTView
-from embit.psbt import PSBT, InputScope, CompressMode, PSBTError
+from embit.psbt import PSBT, InputScope, CompressMode, DerivationPath, PSBTError
 from embit.transaction import Transaction, TransactionInput, TransactionOutput
 from embit import bip32, bip39, ec, script
 from binascii import a2b_base64, b2a_base64
@@ -299,6 +299,17 @@ class PSBTViewTest(TestCase):
                 )
                 self.assertEqual(str(error.exception), expected)
                 self.assertEqual(sigs.getvalue(), b"")
+
+    def test_derived_key_must_belong_to_script(self):
+        root, honest, _ = _fee_attack_fixture()
+        foreign = root.derive([2]).get_public_key()
+        honest.inputs[0].bip32_derivations = {
+            foreign: DerivationPath(root.my_fingerprint, [2])
+        }
+        view = PSBTView.view(BytesIO(honest.serialize()))
+        sigs = BytesIO()
+        self.assertEqual(view.sign_input(0, root, sigs), 0)
+        self.assertEqual(sigs.getvalue(), b"")
 
     def test_verify_all_inputs_before_releasing_signatures(self):
         """A bad second input must be found before signing the valid first one."""

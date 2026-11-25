@@ -299,6 +299,16 @@ class PSBTTest(TestCase):
                 self.assertEqual(str(error.exception), expected)
                 self.assertTrue(all(not inp.partial_sigs for inp in honest.inputs))
 
+    def test_derived_key_must_belong_to_script(self):
+        root, honest, _ = _fee_attack_fixture()
+        foreign = root.derive([2]).get_public_key()
+        honest.inputs[0].bip32_derivations = {
+            foreign: DerivationPath(root.my_fingerprint, [2])
+        }
+        honest.inputs[1].bip32_derivations = {}
+        self.assertEqual(honest.sign_with(root), 0)
+        self.assertTrue(all(not inp.partial_sigs for inp in honest.inputs))
+
     def test_verify_requires_every_input_proof(self):
         """An optional proof check is not permission to trust the displayed fee."""
         root, honest, _ = _fee_attack_fixture()

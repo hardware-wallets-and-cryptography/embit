@@ -1264,6 +1264,8 @@ class PSBT(EmbitBase):
                 counter += 1
 
             for prv, pub in derived_keypairs:
+                if pub.sec() not in sc.data and hashes.hash160(pub.sec()) not in sc.data:
+                    continue
                 sig = prv.sign(h)
                 # sig plus sighash flag
                 inp.partial_sigs[pub] = sig.serialize() + bytes([inp_sighash])
