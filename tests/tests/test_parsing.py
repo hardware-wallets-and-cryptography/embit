@@ -14,7 +14,7 @@ from embit.descriptor.miniscript import MAX_MINISCRIPT_DEPTH
 from embit.descriptor.taptree import MAX_TAPTREE_DEPTH
 from embit.psbt import CompressMode, InputScope, OutputScope, PSBT, PSBTError
 from embit.psbtview import GlobalTransactionView, PSBTView
-from embit.liquid.pset import LInputScope, LOutputScope
+from embit.liquid.pset import LInputScope, LOutputScope, PSET
 from embit.liquid.psetview import GlobalLTransactionView, PSETView
 from embit.liquid.transaction import (
     LTransaction,
@@ -32,6 +32,7 @@ from embit.transaction import (
     TransactionOutput,
 )
 from .test_psbtview import PSBTS
+from .test_psbt_versions import key_value
 
 # MicroPython's unix port has a 2 MB heap and an 80 KB stack
 MICROPYTHON = sys.implementation.name == "micropython"
@@ -44,6 +45,12 @@ except ImportError:  # MicroPython
         from time import ticks_ms
 
         return ticks_ms() / 1000
+
+
+try:
+    import tracemalloc
+except ImportError:  # MicroPython
+    tracemalloc = None
 
 
 # x coordinate of the generator, a valid x-only public key
@@ -198,6 +205,68 @@ class ParsingTest(TestCase):
         with self.assertRaises(ValueError):
             Script.read_from(stream)
         self.assertEqual(stream.max_read, compact.MAX_SIZE)
+
+    def test_v2_counts_are_not_trusted(self):
+        # PSBT.parse() created a scope for every declared PSBTv2 input and
+        # output before reading any (about 1.5 KB each), and PSBTView fee()
+        # and verify() a byte per declared input: 2**40 inputs exhausted
+        # memory and 2**63 raised OverflowError.
+        def v2(magic, num_inputs):
+            fields = (
+                (b"\x02", (2).to_bytes(4, "little")),
+                (b"\x04", compact.to_bytes(num_inputs)),
+                (b"\x05", compact.to_bytes(0)),
+                (b"\xfb", (2).to_bytes(4, "little")),
+            )
+            # a single input scope follows, whatever the count
+            scope = key_value(b"\x0e", bytes(32)) + key_value(b"\x0f", bytes(4))
+            return (
+                magic
+                + b"".join(key_value(*f) for f in fields)
+                + b"\x00"
+                + scope
+                + b"\x00"
+            )
+
+        created = []
+
+        class CountedScope(InputScope):
+            def __init__(self, *args, **kwargs):
+                created.append(1)
+                super().__init__(*args, **kwargs)
+
+        class CountedPSBT(PSBT):
+            PSBTIN_CLS = CountedScope
+
+        with self.assertRaises((EmbitError, ValueError)):
+            CountedPSBT.parse(v2(PSBT.MAGIC, 1000))
+        # one per scope read, not one per declared input
+        self.assertTrue(len(created) < 5)
+        for magic, view, methods in (
+            (PSBT.MAGIC, PSBTView.view, ("fee", "verify")),
+            (PSET.MAGIC, PSETView.view, ("verify",)),
+        ):
+            for name in methods:
+                method = getattr(view(BytesIO(v2(magic, compact.MAX_SIZE))), name)
+                if tracemalloc:
+                    tracemalloc.start()
+                with self.assertRaises((EmbitError, ValueError)):
+                    method()
+                if tracemalloc:
+                    peak = tracemalloc.get_traced_memory()[1]
+                    tracemalloc.stop()
+                    self.assertTrue(peak < 2**20)
+        for magic, parse, view in (
+            (PSBT.MAGIC, PSBT.parse, PSBTView.view),
+            (PSET.MAGIC, PSET.parse, PSETView.view),
+        ):
+            with self.assertRaises((EmbitError, ValueError)):
+                parse(v2(magic, compact.MAX_SIZE))
+            for count in (compact.MAX_SIZE + 1, 2**63, 2**64 - 1):
+                with self.assertRaises(PSBTError):
+                    parse(v2(magic, count))
+                with self.assertRaises(PSBTError):
+                    view(BytesIO(v2(magic, count)))
 
     def test_taproot_leaf_hash_count_is_bounded(self):
         # The leaf hash count of a Taproot derivation drove a loop of empty

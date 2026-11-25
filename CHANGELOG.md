@@ -80,6 +80,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transactions, PSBT and PSET keys and values, `PSBTView` and `PSETView` raise
   `ValueError` before anything is read for them. They used to raise
   `OverflowError` or request the declared length from the stream.
+- PSBTv2 and PSET input and output counts (`PSBT_GLOBAL_INPUT_COUNT`,
+  `PSBT_GLOBAL_OUTPUT_COUNT`) above `compact.MAX_SIZE` raise `PSBTError` in
+  `PSBT.parse()` and `PSBTView.view()`. `PSBTView.fee()` and `verify()` raised
+  `OverflowError` for counts of 2^63 and more.
 
 ### Fixed
 
@@ -121,6 +125,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Taproot BIP32 derivation in a PSBT input or output could declare up to
   2^64 - 1 leaf hashes and keep parsing in a loop of empty reads. Parsing now
   stops with `PSBTError` at the first missing hash.
+- `PSBT.parse()` created an input or output scope for every count a PSBTv2
+  declared before reading any (about 1.5 KB each, so 100,000 inputs took
+  156 MB), and `PSBTView.fee()` and `verify()` allocated a byte per declared
+  input before reading them. Scopes are now created as they are read and the
+  view reads every input first, so a count larger than the PSBT fails at the
+  end of the stream.
 
 ## [0.8.2] - 2026-08-08
 
