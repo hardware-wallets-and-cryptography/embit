@@ -287,6 +287,8 @@ class PSBTView:
         # results of _pin_outputs()
         self._output_digests = None
         self._output_total = None
+        # result of _pin_inputs(), with _hash_prevouts and _hash_sequence
+        self._input_pins = None
 
     @classmethod
     def view(cls, stream, offset=None, compress=CompressMode.KEEP_ALL):
@@ -408,16 +410,22 @@ class PSBTView:
         return off
 
     def input(self, i, compress=None):
-        """Reads, parses and returns PSBT InputScope #i"""
+        """Reads, parses and returns PSBT InputScope #i.
+
+        Its outpoint and sequence are checked against the ones signatures use.
+        """
         if compress is None:
             compress = self.compress
         if i < 0 or i >= self.num_inputs:
             raise PSBTError("Invalid input index")
-        vin = self.tx.vin(i) if self.tx else None
+        self._pin_inputs()
+        vin = self._scope_vin(i)
         self.seek_to_scope(i)
-        return self.PSBTIN_CLS.read_from(
+        scope = self.PSBTIN_CLS.read_from(
             self.stream, vin=vin, compress=compress, version=self.version
         )
+        self._check_input(i, scope)
+        return scope
 
     def output(self, i, compress=None):
         """Reads, parses and returns PSBT OutputScope #i.
@@ -507,26 +515,117 @@ class PSBTView:
         if hashlib.sha256(out.serialize()).digest() != expected:
             raise PSBTError("Output %d changed after it was checked" % i)
 
+    # bytes per pinned input: txid, output index, sequence, as serialized
+    _PIN_SIZE = 32 + 4 + 4
+
+    def _pin_inputs(self):
+        """Read every input's outpoint and sequence once; later reads use these.
+
+        vin(), hash_prevouts(), hash_sequence() and therefore every sighash use
+        this pass, and input() rejects a scope that disagrees with it, so the
+        proofs verify() checks belong to the outpoints signed, even if
+        the stream changes. Transaction version and locktime are read here
+        too: the whole unsigned transaction is read before fee() returns.
+        clear_cache() forces a new pass.
+        """
+        if self._input_pins is not None:
+            return
+        # grown per input: num_inputs is not trusted until every scope is read
+        pins = bytearray()
+        prevouts = hashlib.sha256()
+        sequences = hashlib.sha256()
+        if self.tx is None:
+            self.stream.seek(self.first_scope)
+        for i in range(self.num_inputs):
+            if self.tx is None:
+                outpoint, sequence = self._read_scope_outpoint(i)
+            else:
+                vin = self.tx.vin(i)
+                outpoint = bytes(reversed(vin.txid)) + vin.vout.to_bytes(4, "little")
+                sequence = vin.sequence.to_bytes(4, "little")
+            prevouts.update(outpoint)
+            sequences.update(sequence)
+            pins.extend(outpoint)
+            pins.extend(sequence)
+        _ = self.tx_version
+        _ = self.locktime
+        self._hash_prevouts = prevouts.digest()
+        self._hash_sequence = sequences.digest()
+        # set last, it marks the pass as complete
+        self._input_pins = pins
+
+    def _read_scope_outpoint(self, i):
+        """Read the PSBTv2 input scope at the stream position.
+
+        Returns its serialized outpoint and sequence. Keys must match exactly
+        and appear once with a fixed-size value, as InputScope requires: a
+        prefix match or a duplicate could select a different value than the
+        one whose proof is checked. Other keys and values are skipped unread.
+        """
+        sizes = self.PSBTIN_CLS.OUTPOINT_FIELD_SIZES
+        fields = {}
+        while True:
+            key_len = compact.read_from(self.stream)
+            if key_len == 0:  # separator
+                break
+            if key_len != 1:
+                self.stream.seek(key_len, 1)
+                skip_string(self.stream)
+                continue
+            key = self.stream.read(1)
+            if key not in sizes:
+                if len(key) != 1:
+                    raise PSBTError("Truncated input %d" % i)
+                skip_string(self.stream)
+                continue
+            if key in fields:
+                raise PSBTError("Duplicated previous outpoint field in input %d" % i)
+            if compact.read_from(self.stream) != sizes[key]:
+                raise PSBTError("Invalid previous outpoint field in input %d" % i)
+            value = self.stream.read(sizes[key])
+            if len(value) != sizes[key]:
+                raise PSBTError("Truncated input %d" % i)
+            fields[key] = value
+        if b"\x0e" not in fields or b"\x0f" not in fields:
+            raise PSBTError("Missing previous outpoint in input %d" % i)
+        sequence = fields.get(b"\x10", b"\xff\xff\xff\xff")
+        return fields[b"\x0e"] + fields[b"\x0f"], sequence
+
+    def _pinned_vin(self, i):
+        """TransactionInput for input i from _pin_inputs(); reads no stream."""
+        self._pin_inputs()
+        pin = self._input_pins[self._PIN_SIZE * i : self._PIN_SIZE * (i + 1)]
+        return TransactionInput(
+            bytes(reversed(pin[:32])),
+            int.from_bytes(pin[32:36], "little"),
+            sequence=int.from_bytes(pin[36:40], "little"),
+        )
+
+    def _scope_vin(self, i):
+        """The vin a PSBTv0 input scope is parsed with: the pinned one."""
+        return self._pinned_vin(i) if self.tx else None
+
+    def _check_input(self, i, scope):
+        """Raise if input scope i's outpoint or sequence differs from the pin.
+
+        PSBTv0 scopes are parsed with the pinned vin. PSBTv2 scopes carry their
+        own fields, read again from the stream.
+        """
+        vin = self._pinned_vin(i)
+        sequence = 0xFFFFFFFF if scope.sequence is None else scope.sequence
+        if (
+            scope.txid != vin.txid
+            or scope.vout != vin.vout
+            or sequence != vin.sequence
+        ):
+            raise PSBTError("Input %d changed after it was checked" % i)
+
     # compress is not used here, but may be used by subclasses (liquid)
     def vin(self, i, compress=None):
+        """Input i's outpoint and sequence, as read by _pin_inputs()."""
         if i < 0 or i >= self.num_inputs:
             raise PSBTError("Invalid input index")
-        if self.tx:
-            return self.tx.vin(i)
-
-        self.seek_to_scope(i)
-        v = self.get_value(b"\x0e", from_current=True)
-        txid = bytes(reversed(v))
-
-        self.seek_to_scope(i)
-        v = self.get_value(b"\x0f", from_current=True)
-        vout = int.from_bytes(v, "little")
-
-        self.seek_to_scope(i)
-        v = self.get_value(b"\x10", from_current=True) or b"\xFF\xFF\xFF\xFF"
-        sequence = int.from_bytes(v, "little")
-
-        return TransactionInput(txid, vout, sequence=sequence)
+        return self._pinned_vin(i)
 
     # compress is not used here, but may be used by subclasses (liquid)
     def vout(self, i, compress=None):
@@ -596,22 +695,13 @@ class PSBTView:
             return read_string(self.stream)
 
     def hash_prevouts(self):
-        if self._hash_prevouts is None:
-            h = hashlib.sha256()
-            for i in range(self.num_inputs):
-                inp = self.vin(i)
-                h.update(bytes(reversed(inp.txid)))
-                h.update(inp.vout.to_bytes(4, "little"))
-            self._hash_prevouts = h.digest()
+        # computed in the same pass that pins every outpoint
+        self._pin_inputs()
         return self._hash_prevouts
 
     def hash_sequence(self):
-        if self._hash_sequence is None:
-            h = hashlib.sha256()
-            for i in range(self.num_inputs):
-                inp = self.vin(i)
-                h.update(inp.sequence.to_bytes(4, "little"))
-            self._hash_sequence = h.digest()
+        # computed in the same pass that pins every sequence
+        self._pin_inputs()
         return self._hash_sequence
 
     def hash_outputs(self):

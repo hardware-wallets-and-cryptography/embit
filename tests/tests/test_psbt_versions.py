@@ -327,6 +327,26 @@ class PSBTVersionTest(TestCase):
                     InputScope.read_from(BytesIO(data + b"\x00"), version=2)
                 self.assertEqual(str(error.exception), expected)
 
+    def test_view_requires_v2_previous_outpoint(self):
+        tx = unsigned_tx()
+        for missing in (b"\x0e", b"\x0f"):
+            psbt = PSBT(tx)
+            psbt.version = 2
+            raw = psbt.serialize()
+            field = (
+                key_value(b"\x0e", bytes(reversed(tx.vin[0].txid)))
+                if missing == b"\x0e"
+                else key_value(b"\x0f", tx.vin[0].vout.to_bytes(4, "little"))
+            )
+            self.assertEqual(raw.count(field), 1)
+            view = PSBTView.view(BytesIO(raw.replace(field, b"")))
+            for operation in (lambda: view.vin(0), lambda: view.input(0)):
+                with self.assertRaises(PSBTError) as error:
+                    operation()
+                self.assertEqual(
+                    str(error.exception), "Missing previous outpoint in input 0"
+                )
+
     def test_v2_fields_reject_key_data(self):
         fields = [
             (InputScope, b"\x0e\x00", bytes(32)),

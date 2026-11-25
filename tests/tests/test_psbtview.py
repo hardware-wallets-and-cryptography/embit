@@ -127,6 +127,70 @@ def _storage_overstating_output(honest, delta):
     return BytesIO(shown_raw), honest_raw
 
 
+def _storage_swapping_prevout(root, honest, signed):
+    """Storage contents for one request of the prevout-swapping attack.
+
+    Returns (shown, real). `shown` replaces input `1 - signed` with a fabricated
+    20,000 sat previous transaction that has no derivations, so the wallet treats
+    it as a foreign input and signs only input `signed`. Every proof in `shown`
+    is valid. `real` is the same bytes with that input's honest outpoint, so the
+    two differ only in one previous txid.
+    """
+    other = 1 - signed
+    shown = PSBT.parse(honest.serialize())
+    fake = Transaction(
+        vin=[TransactionInput(b"\x09" * 32, 0)],
+        vout=[
+            TransactionOutput(20_000, script.p2wpkh(root.derive([7]).get_public_key()))
+        ],
+    )
+    inp = shown.inputs[other]
+    inp.txid, inp.vout = fake.txid(), 0
+    inp.non_witness_utxo = fake
+    inp.witness_utxo = fake.vout[0]
+    inp.witness_script = inp.redeem_script = None
+    inp.bip32_derivations = {}
+    shown_raw = shown.serialize()
+    inp.txid, inp.vout = honest.inputs[other].txid, honest.inputs[other].vout
+    real_raw = shown.serialize()
+    assert len(shown_raw) == len(real_raw)
+    return shown_raw, real_raw
+
+
+class _PrevoutSwappingView(PSBTView):
+    """Mutable storage that serves the real outpoints while hash_prevouts() runs.
+
+    Hostile storage sees reads, not code. The hook stands in for a controller
+    that recognises the signer walking every outpoint in turn. A view that read
+    the outpoints there would hash the real ones; one that pinned them when
+    fee() read them returns that earlier digest.
+    """
+
+    shown_raw = None
+    real_raw = None
+
+    def _serve(self, raw):
+        self.stream.seek(0)
+        self.stream.write(raw)
+
+    def hash_prevouts(self):
+        self._serve(self.real_raw)
+        try:
+            return super().hash_prevouts()
+        finally:
+            self._serve(self.shown_raw)
+
+
+def _released_scopes(sigs):
+    """Per-input scopes written to a signature stream, including before an error."""
+    data = sigs.getvalue()
+    stream = BytesIO(data)
+    scopes = []
+    while stream.seek(0, 1) < len(data):
+        scopes.append(InputScope.read_from(stream))
+    return scopes
+
+
 class PSBTViewTest(TestCase):
 
     def test_signatures_commit_to_outputs_fee_reported(self):
@@ -186,6 +250,148 @@ class PSBTViewTest(TestCase):
                 str(error.exception), "Output 0 changed after it was checked"
             )
             self.assertEqual(sigs.getvalue(), b"")
+
+    def test_signatures_commit_to_prevouts_fee_reported(self):
+        """Outpoints re-read for signing must be the ones fee() checked.
+
+        Real transaction: two wallet inputs of 100,000,000 sat, one output of
+        100,010,000 sat, fee 99,990,000 sat. Two requests, each:
+
+        1. Storage shows the other input as a fabricated 20,000 sat previous
+           transaction without derivations. Every proof is valid, so fee()
+           returns 10,000 and the wallet signs only its own input.
+        2. While signing calls hash_prevouts(), storage serves the real outpoint.
+        3. A signature hashed over those bytes commits to the real transaction.
+
+        Request A would release input 0's signature and request B input 1's.
+        Together they would authorize the real transaction. Refusing to sign is
+        safe, and so are signatures that do not fit the real transaction.
+        """
+        for script_type in ("p2wpkh", "p2sh-p2wpkh", "p2wsh"):
+            root, honest, _ = _fee_attack_fixture(script_type)
+            self.assertEqual(honest.fee(), 99_990_000)
+            released = []
+            for signed in range(2):
+                shown_raw, real_raw = _storage_swapping_prevout(root, honest, signed)
+                differing = sum(a != b for a, b in zip(shown_raw, real_raw))
+                self.assertTrue(0 < differing <= 32, "only one txid may differ")
+
+                view = _PrevoutSwappingView.view(BytesIO(shown_raw))
+                view.shown_raw, view.real_raw = shown_raw, real_raw
+                # Shown for approval: the real outputs and a 10,000 sat fee.
+                self.assertEqual(view.fee(), 10_000)
+                for i in range(view.num_outputs):
+                    self.assertEqual(
+                        view.vout(i).serialize(), honest.outputs[i].vout.serialize()
+                    )
+
+                sigs = BytesIO()
+                try:
+                    view.sign_with(root, sigs)
+                except PSBTError:
+                    pass  # refusing is safe; still check what was written
+                released.append(
+                    [
+                        _signature_valid(honest, i, scope)
+                        for i, scope in enumerate(_released_scopes(sigs))
+                    ]
+                )
+            self.assertFalse(
+                any(any(valid) for valid in released),
+                "%s: fee() showed 10,000 sat in both requests, but released "
+                "signatures fit the real transaction paying %d sat "
+                "(per request, per input: %s)" % (script_type, honest.fee(), released),
+            )
+
+    def test_inputs_read_after_fee_must_match_it(self):
+        """Outpoints and sequences are read once; later reads return the same.
+
+        After fee(), storage changes input 0's sequence and input 1's txid.
+        vin() keeps returning what fee() checked. PSBTv0 scopes take their
+        outpoint from that pass; PSBTv2 scopes carry their own fields, so
+        re-reading one raises. Either way no signature commits to the change.
+        """
+        for version in (None, 2):
+            key, honest = _signing_fixture(2)
+            honest.version = version
+            changed = PSBT.parse(honest.serialize())
+            changed.inputs[0].sequence = 0xFFFFFFFD
+            changed.inputs[1].txid = bytes(32)
+            honest_raw, changed_raw = honest.serialize(), changed.serialize()
+            self.assertEqual(len(honest_raw), len(changed_raw))
+
+            stream = BytesIO(honest_raw)
+            view = PSBTView.view(stream)
+            self.assertEqual(view.fee(), 1_000)
+            stream.seek(0)
+            stream.write(changed_raw)  # storage now serves the changed inputs
+            for i in range(view.num_inputs):
+                self.assertEqual(
+                    view.vin(i).serialize(), honest.inputs[i].vin.serialize()
+                )
+
+            sigs = BytesIO()
+            if version == 2:
+                for operation in (
+                    lambda: view.input(0),
+                    lambda: view.sign_with(key, sigs),
+                ):
+                    with self.assertRaises(PSBTError) as error:
+                        operation()
+                    self.assertEqual(
+                        str(error.exception), "Input 0 changed after it was checked"
+                    )
+                self.assertEqual(sigs.getvalue(), b"")
+                continue
+            self.assertEqual(view.input(0).sequence, 0xFFFFFFFF)
+            self.assertEqual(view.sign_with(key, sigs), 2)
+            sigs.seek(0)
+            for i in range(view.num_inputs):
+                signed = InputScope.read_from(sigs)
+                self.assertTrue(_signature_valid(honest, i, signed))
+                self.assertFalse(_signature_valid(changed, i, signed))
+
+    def test_v2_duplicate_outpoint_field_is_rejected(self):
+        """A PSBTv2 input scope must not name two previous outpoints.
+
+        Static bytes, no storage tampering. Input `other` carries two
+        PSBT_IN_PREVIOUS_TXID values: the real txid and the txid of a
+        fabricated 20,000 sat transaction whose proof is valid. When the proof
+        check took the last value and the signature hash the first, fee()
+        showed 10,000 sat and sign_input() released signatures valid for the
+        real transaction paying 99,990,000 sat.
+        """
+        root, honest, _ = _fee_attack_fixture()
+        for signed in range(2):
+            other = 1 - signed
+            shown_raw, _ = _storage_swapping_prevout(root, honest, signed)
+            shown = PSBT.parse(shown_raw)
+            shown.version = 2
+            raw = shown.serialize()
+            fake = b"\x01\x0e\x20" + bytes(reversed(shown.inputs[other].txid))
+            real = b"\x01\x0e\x20" + bytes(reversed(honest.inputs[other].txid))
+            self.assertEqual(raw.count(fake), 1)
+            for duplicated in (real + fake, fake + real):
+                invalid = raw.replace(fake, duplicated)
+                with self.assertRaises(PSBTError) as error:
+                    PSBT.parse(invalid)
+                self.assertEqual(
+                    str(error.exception), "Duplicated previous outpoint field"
+                )
+                for operation in (
+                    lambda view, sigs: view.fee(),
+                    lambda view, sigs: view.sign_input(signed, root, sigs),
+                    lambda view, sigs: view.sign_with(root, sigs),
+                ):
+                    view = PSBTView.view(BytesIO(invalid))
+                    sigs = BytesIO()
+                    with self.assertRaises(PSBTError) as error:
+                        operation(view, sigs)
+                    self.assertEqual(
+                        str(error.exception),
+                        "Duplicated previous outpoint field in input %d" % other,
+                    )
+                    self.assertEqual(sigs.getvalue(), b"")
 
     @skipUnless(
         sys.implementation.name == "cpython",
