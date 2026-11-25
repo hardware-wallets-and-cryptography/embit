@@ -245,34 +245,51 @@ class Descriptor(DescriptorBase):
                 return der
         return None
 
+    def _concrete(self):
+        """This descriptor with fixed derivation paths applied.
+
+        xpub/0/5 stands for that child key, not for the xpub. A ranged
+        descriptor (with * or <a;b;...>) has no single script until derive()
+        picks one, and is returned unchanged: its scripts use the keys as
+        written.
+        """
+        if all(getattr(k, "allowed_derivation", 0) is None for k in self.keys):
+            return self
+        if self.is_wildcard or self.num_branches > 1:
+            return self
+        return self.derive(0)
+
     def witness_script(self):
-        if self.wsh and self.miniscript is not None:
-            return script.Script(self.miniscript.compile())
+        d = self._concrete()
+        if d.wsh and d.miniscript is not None:
+            return script.Script(d.miniscript.compile())
 
     def redeem_script(self):
-        if not self.sh:
+        d = self._concrete()
+        if not d.sh:
             return None
-        if self.miniscript:
-            if not self.wsh:
-                return script.Script(self.miniscript.compile())
+        if d.miniscript:
+            if not d.wsh:
+                return script.Script(d.miniscript.compile())
             else:
-                return script.p2wsh(script.Script(self.miniscript.compile()))
+                return script.p2wsh(script.Script(d.miniscript.compile()))
         else:
-            return script.p2wpkh(self.key)
+            return script.p2wpkh(d.key)
 
     def script_pubkey(self):
+        d = self._concrete()
         # covers sh-wpkh, sh and sh-wsh
-        if self.taproot:
-            return script.p2tr(self.key, self.taptree)
-        if self.sh:
-            return script.p2sh(self.redeem_script())
-        if self.wsh:
-            return script.p2wsh(self.witness_script())
-        if self.miniscript:
-            return script.Script(self.miniscript.compile())
-        if self.wpkh:
-            return script.p2wpkh(self.key)
-        return script.p2pkh(self.key)
+        if d.taproot:
+            return script.p2tr(d.key, d.taptree)
+        if d.sh:
+            return script.p2sh(d.redeem_script())
+        if d.wsh:
+            return script.p2wsh(d.witness_script())
+        if d.miniscript:
+            return script.Script(d.miniscript.compile())
+        if d.wpkh:
+            return script.p2wpkh(d.key)
+        return script.p2pkh(d.key)
 
     def address(self, network=NETWORKS["main"]):
         return self.script_pubkey().address(network)

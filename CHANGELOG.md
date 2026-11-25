@@ -125,6 +125,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Taproot BIP32 derivation in a PSBT input or output could declare up to
   2^64 - 1 leaf hashes and keep parsing in a loop of empty reads. Parsing now
   stops with `PSBTError` at the first missing hash.
+- `Descriptor.script_pubkey()`, `address()`, `witness_script()` and
+  `redeem_script()` ignored a fixed derivation path after an extended key, so
+  `wpkh(xpub/0/5)` gave the address of the xpub itself (BIP380 key
+  expressions; the BIP381-387 test vectors with such keys failed). The path
+  is applied now. Ranged descriptors (with `*` or `<a;b>`) are unchanged and
+  still need `derive()`.
 - `PSBT.parse()` created an input or output scope for every count a PSBTv2
   declared before reading any (about 1.5 KB each, so 100,000 inputs took
   156 MB), and `PSBTView.fee()` and `verify()` allocated a byte per declared

@@ -333,3 +333,28 @@ class RegressionTest(TestCase):
         )
         self.assertEqual(desc.num_branches, 3)
         self.assertTrue(desc.branch(2).derive(7).address().startswith("bc1p"))
+
+    def test_fixed_derivation_is_applied(self):
+        """Scripts and addresses used an extended key itself and ignored a
+        fixed derivation after it: wpkh(xpub/0/5) gave the xpub's address."""
+        root = HDKey.from_base58(XPUB)
+        a = hexlify(root.derive([0, 5]).key.sec()).decode()
+        b = hexlify(root.derive([1]).key.sec()).decode()
+        for template in (
+            "wpkh(%s)",
+            "sh(wpkh(%s))",
+            "pkh(%s)",
+            "wsh(multi(1,%s,%s))",
+            "sh(wsh(sortedmulti(1,%s,%s)))",
+            "tr(%s,pk(%s))",
+        ):
+            n = template.count("%s")
+            fixed = Descriptor.from_string(
+                template % ("%s/0/5" % XPUB, "%s/1" % XPUB)[:n]
+            )
+            plain = Descriptor.from_string(template % (a, b)[:n])
+            self.assertFalse(fixed.is_wildcard)
+            self.assertEqual(fixed.script_pubkey(), plain.script_pubkey())
+            self.assertEqual(fixed.address(), plain.address())
+            self.assertEqual(fixed.witness_script(), plain.witness_script())
+            self.assertEqual(fixed.redeem_script(), plain.redeem_script())
