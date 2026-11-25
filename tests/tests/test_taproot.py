@@ -3,12 +3,13 @@ from embit.bip32 import HDKey
 from embit.networks import NETWORKS
 from embit.script import p2tr, address_to_scriptpubkey
 from embit.descriptor import Descriptor
-from embit.psbt import DerivationPath, PSBT
+from embit.psbt import DerivationPath, PSBT, PSBTError
 from embit.psbtview import PSBTView
 from embit.ec import SchnorrSig, PublicKey
 from embit.transaction import SIGHASH
 from io import BytesIO
 from binascii import unhexlify
+from .test_psbt import _fee_attack_fixture
 
 KEY = "tprv8ZgxMBicQKsPf27gmh4DbQqN2K6xnXA7m7AeceqQVGkRYny3X49sgcufzbJcq4k5eaGZDMijccdDzvQga2Saqd78dKqN52QwLyqgY8apX3j"
 ROOT = HDKey.from_string(KEY)
@@ -254,7 +255,7 @@ class TaprootTest(TestCase):
         # sign into signature stream
         sigs_stream = BytesIO()
         psbt.sign_with(KEY_A, verify_utxos=False)
-        psbtv.sign_with(KEY_A, sigs_stream)
+        psbtv.sign_with(KEY_A, sigs_stream, verify_utxos=False)
         sigs_stream.seek(0, 0)
         # serialize psbtview into bytestream and parse back into psbt - for convenient
         ser = BytesIO()
@@ -267,3 +268,37 @@ class TaprootTest(TestCase):
             self.assertEqual(
                 inp1.final_scriptwitness, inp2.final_scriptwitness
             )  # test psbt and psbtview give the same results
+
+    def test_tapkey_requires_all_input_proofs(self):
+        root, honest, _ = _fee_attack_fixture()
+        key = root.derive([0]).key
+        previous = honest.inputs[0].non_witness_utxo
+        previous.vout[0].script_pubkey = p2tr(key.get_public_key())
+        honest.inputs[0].txid = previous.txid()
+
+        for missing in (False, True):
+            request = PSBT.parse(honest.serialize())
+            if missing:
+                request.inputs[1].non_witness_utxo = None
+            view = PSBTView.view(BytesIO(request.serialize()))
+            scope = view.input(0)
+            if missing:
+                with self.assertRaises(PSBTError):
+                    request.sign_input_with_tapkey(key, 0)
+                with self.assertRaises(PSBTError):
+                    view.sign_input_with_tapkey(key, 0, inp=scope)
+                self.assertIsNone(request.inputs[0].final_scriptwitness)
+                self.assertIsNone(scope.final_scriptwitness)
+            else:
+                self.assertEqual(request.sign_input_with_tapkey(key, 0), 1)
+                self.assertEqual(view.sign_input_with_tapkey(key, 0, inp=scope), 1)
+                pub = PublicKey.from_xonly(
+                    request.inputs[0].utxo.script_pubkey.data[2:]
+                )
+                for inp in (request.inputs[0], scope):
+                    sig = SchnorrSig.parse(inp.final_scriptwitness.items[0])
+                    self.assertTrue(
+                        pub.schnorr_verify(
+                            sig, honest.sighash(0, sighash=SIGHASH.DEFAULT)
+                        )
+                    )

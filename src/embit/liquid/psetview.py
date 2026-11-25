@@ -124,6 +124,31 @@ class PSETView(PSBTView):
     PSBTOUT_CLS = LOutputScope
     TX_CLS = GlobalLTransactionView
 
+    def sign_input(
+        self,
+        i,
+        root,
+        sig_stream,
+        sighash=SIGHASH.DEFAULT,
+        extra_scope_data=None,
+        verify_utxos: bool = False,
+    ) -> int:
+        return super().sign_input(
+            i,
+            root,
+            sig_stream,
+            sighash=sighash,
+            extra_scope_data=extra_scope_data,
+            verify_utxos=verify_utxos,
+        )
+
+    def sign_with(
+        self, root, sig_stream, sighash=SIGHASH.DEFAULT, verify_utxos: bool = False
+    ) -> int:
+        return super().sign_with(
+            root, sig_stream, sighash=sighash, verify_utxos=verify_utxos
+        )
+
     def clear_cache(self):
         # cache for digests
         super().clear_cache()

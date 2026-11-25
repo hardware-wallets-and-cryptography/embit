@@ -3,6 +3,7 @@ from unittest import TestCase, skipUnless
 from embit.util import secp256k1
 from binascii import unhexlify
 from embit.liquid.pset import PSET
+from embit.liquid.psetview import PSETView
 from embit.liquid.transaction import LTransaction, LTransactionInput, LTransactionOutput
 from embit.liquid import slip77
 from embit.script import Script, p2wpkh
@@ -12,6 +13,7 @@ from embit.descriptor.errors import DescriptorError
 from embit.bip32 import HDKey
 from embit.ec import PrivateKey
 from embit.hashes import tagged_hash
+from io import BytesIO
 
 
 class LiquidCompatibilityTest(TestCase):
@@ -29,12 +31,22 @@ class LiquidCompatibilityTest(TestCase):
             )
         )
         pset.inputs[0].witness_utxo = LTransactionOutput(asset, 10_000, spk)
+        view = PSETView.view(BytesIO(pset.serialize()))
         self.assertEqual(pset.fee(), 1_000)
         self.assertEqual(pset.fee(verify_utxos=False), 1_000)
         with self.assertRaises(PSBTError):
             pset.fee(verify_utxos=True)
         self.assertEqual(pset.sign_with(key), 1)
-        self.assertTrue(pset.inputs[0].partial_sigs[key.get_public_key()])
+        sig = pset.inputs[0].partial_sigs[key.get_public_key()]
+        for single_input in (False, True):
+            sigs = BytesIO()
+            count = (
+                view.sign_input(0, key, sigs)
+                if single_input
+                else view.sign_with(key, sigs)
+            )
+            self.assertEqual(count, 1)
+            self.assertIn(sig, sigs.getvalue())
 
 
 _LIQUID_REQUIRED_FUNCS = [

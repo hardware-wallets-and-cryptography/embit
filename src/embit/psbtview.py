@@ -34,6 +34,7 @@ from .psbt import (
     _GLOBAL_V2_FIELDS,
     _validate_global_fields,
     _validate_global_key,
+    _validate_verify_utxos,
 )
 from .transaction import (
     TransactionError,
@@ -755,10 +756,14 @@ class PSBTView:
         input_index: int,
         inp=None,
         sighash=SIGHASH.DEFAULT,
+        verify_utxos: bool = True,
     ) -> int:
-        """Sign taproot input with key. Signs with internal or leaf key."""
+        """Sign a taproot input after verifying all previous transactions."""
+        _validate_verify_utxos(verify_utxos)
         # get input ourselves if not provided
         inp = inp or self.input(input_index)
+        if verify_utxos:
+            self._verify_inputs(input_index, inp)
         if not inp.is_taproot:
             return 0
         # check if key is internal key
@@ -805,7 +810,13 @@ class PSBTView:
         return counter
 
     def sign_input(
-        self, i, root, sig_stream, sighash=SIGHASH.DEFAULT, extra_scope_data=None
+        self,
+        i,
+        root,
+        sig_stream,
+        sighash=SIGHASH.DEFAULT,
+        extra_scope_data=None,
+        verify_utxos: bool = True,
     ) -> int:
         """
         Signs input taking into account additional
@@ -814,7 +825,10 @@ class PSBTView:
         It's helpful if your wallet knows more than provided in PSBT.
         As PSBTView is read-only it can't change anything in PSBT,
         that's why you may need extra_scope_data.
+        Every input's UTXO is verified before any signature is written, including
+        the merged scope. verify_utxos=False is an unchecked compatibility path.
         """
+        _validate_verify_utxos(verify_utxos)
         if i < 0 or i >= self.num_inputs:
             raise PSBTError("Invalid input number")
 
@@ -839,6 +853,8 @@ class PSBTView:
         inp = self.input(i)
         if extra_scope_data is not None:
             inp.update(extra_scope_data)
+        if verify_utxos:
+            self._verify_inputs(i, inp)
 
         # SIGHASH.DEFAULT is only for taproot, fallback to SIGHASH.ALL for other inputs
         required_sighash = sighash
@@ -911,6 +927,7 @@ class PSBTView:
                 i,
                 inp,
                 sighash=inp_sighash,
+                verify_utxos=False,
             )
             # sign with all derived keys
             for prv, pub in derived_keypairs:
@@ -919,6 +936,7 @@ class PSBTView:
                     i,
                     inp,
                     sighash=inp_sighash,
+                    verify_utxos=False,
                 )
             if inp.final_scriptwitness:
                 ser_string(sig_stream, b"\x08")
@@ -948,7 +966,9 @@ class PSBTView:
             ser_string(sig_stream, inp.partial_sigs[pub])
         return counter
 
-    def sign_with(self, root, sig_stream, sighash=SIGHASH.DEFAULT) -> int:
+    def sign_with(
+        self, root, sig_stream, sighash=SIGHASH.DEFAULT, verify_utxos: bool = True
+    ) -> int:
         """
         Signs psbtview with root key (HDKey or similar) and writes per-input signatures to the sig_stream.
         It can be either a simple BytesIO object or a file stream open for writing.
@@ -956,7 +976,12 @@ class PSBTView:
         Sighash kwarg is set to SIGHASH.DEFAULT, for segwit and legacy it's replaced to SIGHASH.ALL
         so if PSBT is asking to sign with a different sighash this function won't sign.
         If you want to sign with sighashes provided in the PSBT - set sighash=None.
+        All input UTXOs are verified before the first signature is written.
+        verify_utxos=False explicitly permits unchecked metadata.
         """
+        _validate_verify_utxos(verify_utxos)
+        if verify_utxos:
+            self.verify()
         counter = 0
         for i in range(self.num_inputs):
             # check if it's a descriptor, and sign with
@@ -964,10 +989,14 @@ class PSBTView:
             if hasattr(root, "keys"):
                 for k in root.keys:
                     if hasattr(k, "is_private") and k.is_private:
-                        counter += self.sign_input(i, k, sig_stream, sighash=sighash)
+                        counter += self.sign_input(
+                            i, k, sig_stream, sighash=sighash, verify_utxos=False
+                        )
             else:
                 # just sign with the key
-                counter += self.sign_input(i, root, sig_stream, sighash=sighash)
+                counter += self.sign_input(
+                    i, root, sig_stream, sighash=sighash, verify_utxos=False
+                )
             # add separator
             sig_stream.write(b"\x00")
         return counter

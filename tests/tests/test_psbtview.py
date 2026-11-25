@@ -1,11 +1,15 @@
 import sys
 from unittest import TestCase, skipUnless
 from embit.psbtview import PSBTView
-from embit.psbt import PSBT, InputScope, CompressMode
+from embit.psbt import PSBT, InputScope, CompressMode, PSBTError
 from embit.transaction import Transaction, TransactionInput, TransactionOutput
 from embit import bip32, bip39, ec, script
 from binascii import a2b_base64, b2a_base64
 from io import BytesIO
+from .test_psbt import (
+    _fee_attack_fixture,
+    _assert_signature_mixing,
+)
 
 if sys.implementation.name == "cpython":
     import weakref
@@ -95,6 +99,164 @@ class PSBTViewTest(TestCase):
             "Verification retains the previous proof while parsing the next one",
         )
 
+    @skipUnless(
+        sys.implementation.name == "cpython",
+        "Transaction-lifetime assertions require CPython reference counting",
+    )
+    def test_sign_input_releases_previous_transactions_between_inputs(self):
+        key, raw = _previous_transaction_retention_fixture()
+        view = _PreviousTransactionTrackingView.view(BytesIO(raw))
+        self.assertEqual(view.sign_input(0, key, BytesIO()), 1)
+        # The shim lacks assertLessEqual. Check an upper bound, not an exact count:
+        # the target previous transaction may stay live alongside the current one.
+        self.assertTrue(
+            view.peak_live_previous_transactions <= 2,
+            "Signing should retain only its target proof and the current proof",
+        )
+
+    def test_unchecked_option_requires_an_explicit_boolean(self):
+        root, _, requests = _fee_attack_fixture()
+        view = PSBTView.view(BytesIO(requests[0].serialize()))
+        for value in (None, 0, "False"):
+            sigs = BytesIO()
+            for operation in (
+                lambda: view.sign_input(0, root, sigs, verify_utxos=value),
+                lambda: view.sign_with(root, sigs, verify_utxos=value),
+            ):
+                with self.assertRaises(PSBTError) as error:
+                    operation()
+                self.assertEqual(str(error.exception), "verify_utxos must be a boolean")
+            self.assertEqual(sigs.getvalue(), b"")
+
+    def test_default_signing_preflights_every_input(self):
+        root, honest, requests = _fee_attack_fixture()
+        for conflict in ("missing", "amount", "txid"):
+            request = PSBT.parse(honest.serialize())
+            if conflict == "missing":
+                request.inputs[1].non_witness_utxo = None
+                expected = "Missing non_witness_utxo"
+            elif conflict == "amount":
+                request.inputs[1].witness_utxo = requests[0].inputs[1].witness_utxo
+                expected = "Witness UTXO does not match previous transaction"
+            else:
+                request.inputs[1].non_witness_utxo = honest.inputs[0].non_witness_utxo
+                expected = "Previous txid doesn't match non_witness_utxo txid"
+            for compress in (CompressMode.KEEP_ALL, CompressMode.PARTIAL):
+                view = PSBTView.view(BytesIO(request.serialize()), compress=compress)
+                for single_input in (False, True):
+                    sigs = BytesIO()
+                    with self.assertRaises(PSBTError) as error:
+                        if single_input:
+                            view.sign_input(0, root.derive([0]).key, sigs)
+                        else:
+                            view.sign_with(root, sigs)
+                    self.assertEqual(str(error.exception), expected)
+                    self.assertEqual(sigs.getvalue(), b"")
+
+    def test_default_signing_verifies_merged_scope(self):
+        root, honest, requests = _fee_attack_fixture()
+        view = PSBTView.view(BytesIO(honest.serialize()))
+        extra = InputScope(vin=honest.inputs[0].vin)
+        extra.witness_utxo = requests[1].inputs[0].witness_utxo
+        sigs = BytesIO()
+        with self.assertRaises(PSBTError) as error:
+            view.sign_input(0, root, sigs, extra_scope_data=extra)
+        self.assertEqual(
+            str(error.exception), "Witness UTXO does not match previous transaction"
+        )
+        self.assertEqual(sigs.getvalue(), b"")
+
+    def test_default_signing_rejects_substituted_outpoint(self):
+        root, honest, _ = _fee_attack_fixture()
+        view = PSBTView.view(BytesIO(honest.serialize()))
+        sigs = BytesIO()
+        with self.assertRaises(PSBTError) as error:
+            view.sign_input(0, root, sigs, extra_scope_data=honest.inputs[1])
+        self.assertEqual(
+            str(error.exception), "Input outpoint does not match transaction"
+        )
+        self.assertEqual(sigs.getvalue(), b"")
+
+    def _verified_fee(self, view):
+        """Preflight every input before fee approval or any signature output."""
+        view.verify()
+        input_total = 0
+        for i in range(view.num_inputs):
+            inp = view.input(i)
+            input_total += inp.utxo.value
+            del inp
+        return input_total - sum(view.vout(i).value for i in range(view.num_outputs))
+
+    def test_segwit_v0_signature_mixing_evidence(self):
+        """The streaming signer has the same witness-only trust boundary."""
+        for script_type in ("p2wpkh", "p2sh-p2wpkh", "p2wsh"):
+            root, honest, requests = _fee_attack_fixture(script_type)
+            signed_inputs = []
+            for request in requests:
+                view = PSBTView.view(BytesIO(request.serialize()))
+                sigs = BytesIO()
+                for i in range(view.num_inputs):
+                    self.assertFalse(view.input(i).verify(ignore_missing=True))
+                    self.assertEqual(
+                        view.sign_input(i, root, sigs, verify_utxos=False), 1
+                    )
+                    sigs.write(b"\x00")
+                sigs.seek(0)
+                signed_inputs.append(
+                    [InputScope.read_from(sigs) for _ in range(view.num_inputs)]
+                )
+            _assert_signature_mixing(self, honest, requests, signed_inputs)
+
+    def test_default_signing_blocks_both_attack_requests(self):
+        for script_type in ("p2wpkh", "p2sh-p2wpkh", "p2wsh"):
+            root, _, requests = _fee_attack_fixture(script_type)
+            for request in requests:
+                view = PSBTView.view(BytesIO(request.serialize()))
+                sigs = BytesIO()
+                with self.assertRaises(PSBTError) as error:
+                    view.sign_with(root, sigs)
+                self.assertEqual(str(error.exception), "Missing non_witness_utxo")
+                self.assertEqual(sigs.getvalue(), b"")
+
+    def test_verify_all_inputs_before_releasing_signatures(self):
+        """A bad second input must be found before signing the valid first one."""
+        root, honest, requests = _fee_attack_fixture()
+        for conflict in ("missing", "amount"):
+            request = PSBT.parse(honest.serialize())
+            if conflict == "missing":
+                request.inputs[1].non_witness_utxo = None
+                expected = "Missing non_witness_utxo"
+            else:
+                request.inputs[1].witness_utxo = requests[0].inputs[1].witness_utxo
+                expected = "Witness UTXO does not match previous transaction"
+            for compress in (CompressMode.KEEP_ALL, CompressMode.PARTIAL):
+                view = PSBTView.view(BytesIO(request.serialize()), compress=compress)
+                sigs = BytesIO()
+                for operation in (
+                    lambda: self._verified_fee(view),
+                    lambda: view.sign_with(root, sigs),
+                ):
+                    with self.assertRaises(PSBTError) as error:
+                        operation()
+                    self.assertEqual(str(error.exception), expected)
+                    self.assertEqual(sigs.getvalue(), b"")
+
+    def test_verified_fee_before_signing(self):
+        root, honest, _ = _fee_attack_fixture()
+        for compress in (CompressMode.KEEP_ALL, CompressMode.PARTIAL):
+            view = PSBTView.view(BytesIO(honest.serialize()), compress=compress)
+            self.assertEqual(self._verified_fee(view), 99_990_000)
+            sigs = BytesIO()
+            self.assertEqual(view.sign_with(root, sigs), 2)
+            sigs.seek(0)
+            for i in range(view.num_inputs):
+                inp = InputScope.read_from(sigs)
+                pub = next(iter(honest.inputs[i].bip32_derivations))
+                sig = inp.partial_sigs[pub]
+                self.assertTrue(
+                    pub.verify(ec.Signature.parse(sig[:-1]), honest.sighash(i))
+                )
+
     def test_scopes(self):
         """Tests that PSBT and PSBTView result in the same scopes and other constants"""
         for compress in [
@@ -170,7 +332,12 @@ class PSBTViewTest(TestCase):
                 csigs3 = 0
                 for i in range(xpsbtv.num_inputs):
                     csigs3 += xpsbtv.sign_input(
-                        i, ROOT, sigs_stream3, extra_scope_data=psbt.inputs[i]
+                        i,
+                        ROOT,
+                        sigs_stream3,
+                        extra_scope_data=psbt.inputs[i],
+                        # Compressed round-trips omit other inputs' previous proofs.
+                        verify_utxos=compress == CompressMode.KEEP_ALL,
                     )
                     # add separator
                     sigs_stream3.write(b"\x00")
