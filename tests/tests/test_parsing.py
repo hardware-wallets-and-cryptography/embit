@@ -1,13 +1,13 @@
 """Defensive checks for complete fields and nested transaction framing."""
 
-from binascii import a2b_base64
+from binascii import a2b_base64, unhexlify
 from hashlib import sha256
 from io import BytesIO
 from unittest import TestCase
 
 from embit import compact
 from embit.base import EmbitError
-from embit.psbt import CompressMode, InputScope, PSBT, PSBTError
+from embit.psbt import CompressMode, InputScope, OutputScope, PSBT, PSBTError
 from embit.psbtview import GlobalTransactionView, PSBTView
 from embit.liquid.psetview import GlobalLTransactionView, PSETView
 from embit.liquid.transaction import (
@@ -24,6 +24,19 @@ from embit.transaction import (
     TransactionOutput,
 )
 from .test_psbtview import PSBTS
+
+try:
+    from time import perf_counter as clock
+except ImportError:  # MicroPython
+
+    def clock():
+        from time import ticks_ms
+
+        return ticks_ms() / 1000
+
+
+# x coordinate of the generator, a valid x-only public key
+XONLY = unhexlify("79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
 
 
 class SequentialStream:
@@ -174,6 +187,25 @@ class ParsingTest(TestCase):
         with self.assertRaises(ValueError):
             Script.read_from(stream)
         self.assertEqual(stream.max_read, compact.MAX_SIZE)
+
+    def test_taproot_leaf_hash_count_is_bounded(self):
+        # The leaf hash count of a Taproot derivation drove a loop of empty
+        # reads: 2**64 - 1 never finished and MAX_SIZE took seconds.
+        origin = b"\x01\x02\x03\x04" + bytes(4)
+        for cls, key in ((InputScope, b"\x16"), (OutputScope, b"\x07")):
+            for count in (2, compact.MAX_SIZE, compact.MAX_SIZE + 1, 2**64 - 1):
+                value = compact.to_bytes(count) + bytes(32) + origin
+                stream = BytesIO(compact.to_bytes(len(value)) + value)
+                start = clock()
+                with self.assertRaises((EmbitError, ValueError)):
+                    cls().read_value(stream, key + XONLY)
+                self.assertTrue(clock() - start < 1)
+            value = compact.to_bytes(1) + bytes(32) + origin
+            scope = cls()
+            scope.read_value(BytesIO(compact.to_bytes(len(value)) + value), key + XONLY)
+            ((leaves, der),) = scope.taproot_bip32_derivations.values()
+            self.assertEqual(leaves, [bytes(32)])
+            self.assertEqual((der.fingerprint, der.derivation), (origin[:4], [0]))
 
     def test_witness(self):
         for items in ([], [b""], [b"", b"abc", b""]):

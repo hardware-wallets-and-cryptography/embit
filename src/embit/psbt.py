@@ -121,6 +121,19 @@ def skip_string(stream) -> int:
     return len(compact.to_bytes(l)) + l
 
 
+def _read_tap_derivation(value: bytes):
+    """Parses a Taproot BIP32 derivation value: (leaf hashes, DerivationPath)."""
+    stream = BytesIO(value)
+    leaf_hashes = []
+    # every hash is read before the next one, so the count can't exceed the value
+    for _ in range(compact.read_size(stream)):
+        leaf = stream.read(32)
+        if len(leaf) != 32:
+            raise PSBTError("Invalid length of taproot leaf hashes")
+        leaf_hashes.append(leaf)
+    return leaf_hashes, DerivationPath.read_from(stream)
+
+
 class DerivationPath(EmbitBase):
     def __init__(self, fingerprint: bytes, derivation: list):
         self.fingerprint = fingerprint
@@ -553,13 +566,7 @@ class InputScope(PSBTScope):
         elif k[0] == 0x16:
             pub = ec.PublicKey.from_xonly(k[1:])
             if pub not in self.taproot_bip32_derivations:
-                b = BytesIO(v)
-                num_leaf_hashes = compact.read_from(b)
-                leaf_hashes = [b.read(32) for i in range(num_leaf_hashes)]
-                if not all([len(leaf) == 32 for leaf in leaf_hashes]):
-                    raise PSBTError("Invalid length of taproot leaf hashes")
-                der = DerivationPath.read_from(b)
-                self.taproot_bip32_derivations[pub] = (leaf_hashes, der)
+                self.taproot_bip32_derivations[pub] = _read_tap_derivation(v)
 
         # PSBT_IN_TAP_INTERNAL_KEY
         elif k[0] == 0x17:
@@ -749,13 +756,7 @@ class OutputScope(PSBTScope):
         elif k[0] == 0x07:
             pub = ec.PublicKey.from_xonly(k[1:])
             if pub not in self.taproot_bip32_derivations:
-                b = BytesIO(v)
-                num_leaf_hashes = compact.read_from(b)
-                leaf_hashes = [b.read(32) for i in range(num_leaf_hashes)]
-                if not all([len(leaf) == 32 for leaf in leaf_hashes]):
-                    raise PSBTError("Invalid length of taproot leaf hashes")
-                der = DerivationPath.read_from(b)
-                self.taproot_bip32_derivations[pub] = (leaf_hashes, der)
+                self.taproot_bip32_derivations[pub] = _read_tap_derivation(v)
 
         else:
             if k in self.unknown:
