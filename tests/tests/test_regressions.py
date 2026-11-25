@@ -14,7 +14,7 @@ from embit.bip32 import HARDENED_INDEX, HDError, HDKey, parse_path
 from embit.descriptor import Descriptor
 from embit.descriptor.errors import DescriptorError
 from embit.script import address_to_scriptpubkey
-from embit.slip39 import Share, rs1024_create_checksum
+from embit.slip39 import Share, ShareSet, rs1024_create_checksum
 from embit.wordlists.slip39 import SLIP39_WORDS
 
 XPUB = (
@@ -150,3 +150,38 @@ class RegressionTest(TestCase):
         ):
             with self.assertRaises(ValueError):
                 Share.parse(mnemonic(bad))
+
+    def test_slip39_share_set(self):
+        """An empty share list and a group index at or above the group count
+        raised IndexError; shares of different secrets raised TypeError."""
+        share = Share.parse(
+            "duckling enlarge academic academic agency result length solution "
+            "fridge kidney coal piece deal husband erode duke ajar critical "
+            "decision keyboard"
+        )
+        with self.assertRaises(ValueError):
+            ShareSet.recover_mnemonic([])
+        # 1-of-1 group 5 of a 1-of-2 group split: a valid x coordinate
+        moved = Share(
+            share.share_bit_length, share.id, share.exponent, 5, 1, 2, 0, 1, share.value
+        )
+        self.assertEqual(
+            ShareSet.recover_mnemonic([moved.mnemonic()]),
+            ShareSet.recover_mnemonic([share.mnemonic()]),
+        )
+        other = Share(
+            share.share_bit_length,
+            share.id ^ 1,
+            share.exponent,
+            1,
+            2,
+            2,
+            0,
+            1,
+            share.value,
+        )
+        mine = Share(
+            share.share_bit_length, share.id, share.exponent, 0, 2, 2, 0, 1, share.value
+        )
+        with self.assertRaises(ValueError):
+            ShareSet.recover_mnemonic([mine.mnemonic(), other.mnemonic()])

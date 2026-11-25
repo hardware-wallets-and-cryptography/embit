@@ -173,15 +173,17 @@ class ShareSet:
 
     def __init__(self, shares):
         self.shares = shares
+        if len(shares) == 0:
+            raise ValueError("No shares")
         if len(shares) > 1:
             # check that the identifiers are the same
             ids = {s.id for s in shares}
             if len(ids) != 1:
-                raise TypeError("Shares are from different secrets")
+                raise ValueError("Shares are from different secrets")
             # check that the exponents are the same
             exponents = {s.exponent for s in shares}
             if len(exponents) != 1:
-                raise TypeError("Shares should have the same exponent")
+                raise ValueError("Shares should have the same exponent")
             # check that the k-of-n is the same
             k = {s.group_threshold for s in shares}
             if len(k) != 1:
@@ -262,15 +264,14 @@ class ShareSet:
 
     def recover(self, passphrase=b""):
         """recover a shared secret from the current group of shares"""
-        # group by group index
-        groups = [[] for _ in range(self.group_count)]
+        # group by group index, an x coordinate that may exceed group_count
+        groups = {}
         for share in self.shares:
-            groups[share.group_index].append(share)
+            groups.setdefault(share.group_index, []).append(share)
         # gather share data of each group
         share_data = []
-        for i, group in enumerate(groups):
-            if len(group) == 0:
-                continue
+        for i in sorted(groups):
+            group = groups[i]
             member_thresholds = {share.member_threshold for share in group}
             if len(member_thresholds) != 1:
                 raise ValueError("Member thresholds should be the same within a group")
