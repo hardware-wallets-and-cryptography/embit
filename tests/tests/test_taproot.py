@@ -3,7 +3,7 @@ from embit.bip32 import HDKey
 from embit.networks import NETWORKS
 from embit.script import p2tr, address_to_scriptpubkey
 from embit.descriptor import Descriptor
-from embit.psbt import DerivationPath, PSBT, PSBTError
+from embit.psbt import CompressMode, DerivationPath, InputScope, PSBT, PSBTError
 from embit.psbtview import PSBTView
 from embit.ec import SchnorrSig, PublicKey
 from embit.transaction import SIGHASH
@@ -328,3 +328,31 @@ class TaprootTest(TestCase):
                 )
         self.assertIsNone(scope.final_scriptwitness)
         self.assertFalse(scope.taproot_sigs)
+
+    def test_merged_taproot_utxo_is_used_for_sighash(self):
+        root, honest, _ = _fee_attack_fixture()
+        key = root.derive([0]).key
+        previous = honest.inputs[0].non_witness_utxo
+        previous.vout[0].script_pubkey = p2tr(key.get_public_key())
+        honest.inputs[0].txid = previous.txid()
+        request = PSBT.parse(honest.serialize())
+        request.inputs[0].witness_utxo.value = 20_000
+        request.inputs[0].witness_utxo.script_pubkey = p2tr(
+            root.derive([1]).get_public_key()
+        )
+        view = PSBTView.view(
+            BytesIO(request.serialize()), compress=CompressMode.KEEP_ALL
+        )
+        view.sighash(0, sighash=SIGHASH.DEFAULT)
+        extra = InputScope(vin=honest.inputs[0].vin)
+        extra.witness_utxo = honest.inputs[0].witness_utxo
+        sigs = BytesIO()
+        self.assertEqual(view.sign_input(0, key, sigs, extra_scope_data=extra), 1)
+        sigs.write(b"\x00")
+        sigs.seek(0)
+        signed = InputScope.read_from(sigs)
+        sig = SchnorrSig.parse(signed.final_scriptwitness.items[0])
+        pub = PublicKey.from_xonly(honest.inputs[0].utxo.script_pubkey.data[2:])
+        self.assertTrue(
+            pub.schnorr_verify(sig, honest.sighash(0, sighash=SIGHASH.DEFAULT))
+        )

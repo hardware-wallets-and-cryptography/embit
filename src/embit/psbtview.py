@@ -283,8 +283,6 @@ class PSBTView:
         self._hash_prevouts = None
         self._hash_sequence = None
         self._hash_outputs = None
-        self._hash_amounts = None
-        self._hash_script_pubkeys = None
 
     @classmethod
     def view(cls, stream, offset=None, compress=CompressMode.KEEP_ALL):
@@ -553,14 +551,10 @@ class PSBTView:
         return self._hash_outputs
 
     def hash_amounts(self, amounts):
-        if self._hash_amounts is None:
-            self._hash_amounts = hash_amounts(amounts)
-        return self._hash_amounts
+        return hash_amounts(amounts)
 
     def hash_script_pubkeys(self, script_pubkeys):
-        if self._hash_script_pubkeys is None:
-            self._hash_script_pubkeys = hash_script_pubkeys(script_pubkeys)
-        return self._hash_script_pubkeys
+        return hash_script_pubkeys(script_pubkeys)
 
     def sighash_taproot(
         self,
@@ -716,9 +710,9 @@ class PSBTView:
             scripts = []
             # TODO: not very optimal. Maybe use build_cache() or something?
             for idx in range(self.num_inputs):
-                inp = self.input(idx)
-                values.append(inp.utxo.value)
-                scripts.append(inp.utxo.script_pubkey)
+                scope = inp if idx == i else self.input(idx)
+                values.append(scope.utxo.value)
+                scripts.append(scope.utxo.script_pubkey)
             return self.sighash_taproot(
                 i,
                 script_pubkeys=scripts,
@@ -771,6 +765,7 @@ class PSBTView:
             h = self.sighash(
                 input_index,
                 sighash=sighash,
+                input_scope=inp,
             )
             sig = pk.schnorr_sign(h)
             wit = sig.serialize()
@@ -792,6 +787,7 @@ class PSBTView:
             h = self.sighash(
                 input_index,
                 sighash=sighash,
+                input_scope=inp,
                 ext_flag=1,
                 script=script,
                 leaf_version=leaf_version,
