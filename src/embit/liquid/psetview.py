@@ -124,6 +124,14 @@ class PSETView(PSBTView):
     PSBTOUT_CLS = LOutputScope
     TX_CLS = GlobalLTransactionView
 
+    def fee(self, verify_utxos: bool = False) -> int:
+        raise NotImplementedError("Use PSET.fee(): Liquid fees are explicit outputs")
+
+    def _pin_outputs(self):
+        # Elements outputs are blinded and hashed by hash_outputs() below;
+        # the Bitcoin output pinning does not apply.
+        pass
+
     def sign_input(
         self,
         i,

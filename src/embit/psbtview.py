@@ -13,6 +13,7 @@ where SD card MCU can trick you to sign a wrong transactions.
 
 Makes sense to run gc.collect() after processing of each scope to free memory.
 """
+
 # TODO: refactor, a lot of code is duplicated here from transaction.py
 from collections import OrderedDict
 import hashlib
@@ -283,6 +284,9 @@ class PSBTView:
         self._hash_prevouts = None
         self._hash_sequence = None
         self._hash_outputs = None
+        # results of _pin_outputs()
+        self._output_digests = None
+        self._output_total = None
 
     @classmethod
     def view(cls, stream, offset=None, compress=CompressMode.KEEP_ALL):
@@ -416,24 +420,32 @@ class PSBTView:
         )
 
     def output(self, i, compress=None):
-        """Reads, parses and returns PSBT OutputScope #i"""
+        """Reads, parses and returns PSBT OutputScope #i.
+
+        Its amount and script are checked against the outputs fee() summed.
+        """
         if compress is None:
             compress = self.compress
         if i < 0 or i >= self.num_outputs:
             raise PSBTError("Invalid output index")
+        self._pin_outputs()
         vout = self.tx.vout(i) if self.tx else None
         self.seek_to_scope(self.num_inputs + i)
-        return self.PSBTOUT_CLS.read_from(
+        scope = self.PSBTOUT_CLS.read_from(
             self.stream, vout=vout, compress=compress, version=self.version
         )
+        self._check_output(i, scope.vout)
+        return scope
 
-    def _verify_inputs(self, input_index=None, input_scope=None):
+    def _verify_inputs(self, input_index=None, input_scope=None, amounts=None):
         for i in range(self.num_inputs):
             inp = input_scope if i == input_index else self.input(i)
             vin = self.vin(i)
             if inp.txid != vin.txid or inp.vout != vin.vout:
                 raise PSBTError("Input outpoint does not match transaction")
             inp.verify()
+            if amounts is not None:  # fee() sums amounts verified in this pass
+                amounts.append(inp.utxo.value)
             # Release the previous transaction before parsing the next scope.
             del inp
 
@@ -441,6 +453,59 @@ class PSBTView:
         """Strictly verify every previous transaction in the unchanged stream."""
         self._verify_inputs()
         return True
+
+    def fee(self, verify_utxos: bool = True) -> int:
+        """Input amounts minus output amounts, after the same checks as signing.
+
+        See PSBT.fee(). The amounts come from the same pass that checks them,
+        and signatures commit to the outputs summed here.
+        """
+        _validate_verify_utxos(verify_utxos)
+        amounts = []
+        if verify_utxos:
+            self._verify_inputs(amounts=amounts)
+        else:
+            for i in range(self.num_inputs):
+                try:
+                    utxo = self.input(i).utxo
+                except IndexError:  # output index beyond an unverified transaction
+                    utxo = None
+                if utxo is None:
+                    raise PSBTError("Missing previous utxo on input %d" % i)
+                amounts.append(utxo.value)
+        self._pin_outputs()
+        return sum(amounts) - self._output_total
+
+    def _pin_outputs(self):
+        """Read every output once; later output reads must return the same.
+
+        fee(), hash_outputs(), output() and vout() all use this pass, so the
+        fee, the outputs shown and the outputs signed cannot differ even if
+        the stream changes. clear_cache() forces a new pass.
+        """
+        if self._output_digests is not None:
+            return
+        digests = bytearray()
+        h = hashlib.sha256()
+        total = 0
+        for i in range(self.num_outputs):
+            out = self._read_vout(i)
+            data = out.serialize()
+            h.update(data)
+            digests += hashlib.sha256(data).digest()
+            total += out.value
+        self._hash_outputs = h.digest()
+        self._output_total = total
+        # 32 bytes per output; set last, it marks the pass as complete
+        self._output_digests = bytes(digests)
+
+    def _check_output(self, i, out):
+        """Raise if output i differs from the one _pin_outputs() read."""
+        if self._output_digests is None:
+            return
+        expected = self._output_digests[32 * i : 32 * i + 32]
+        if hashlib.sha256(out.serialize()).digest() != expected:
+            raise PSBTError("Output %d changed after it was checked" % i)
 
     # compress is not used here, but may be used by subclasses (liquid)
     def vin(self, i, compress=None):
@@ -465,8 +530,16 @@ class PSBTView:
 
     # compress is not used here, but may be used by subclasses (liquid)
     def vout(self, i, compress=None):
+        """Output i, checked against the outputs fee() summed."""
         if i < 0 or i >= self.num_outputs:
             raise PSBTError("Invalid output index")
+        self._pin_outputs()
+        out = self._read_vout(i)
+        self._check_output(i, out)
+        return out
+
+    def _read_vout(self, i):
+        """Read output i from the stream without checking it."""
         if self.tx:
             return self.tx.vout(i)
 
@@ -542,12 +615,8 @@ class PSBTView:
         return self._hash_sequence
 
     def hash_outputs(self):
-        if self._hash_outputs is None:
-            h = hashlib.sha256()
-            for i in range(self.num_outputs):
-                out = self.vout(i)
-                h.update(out.serialize())
-            self._hash_outputs = h.digest()
+        # computed in the same pass as fee()'s output total
+        self._pin_outputs()
         return self._hash_outputs
 
     def hash_amounts(self, amounts):

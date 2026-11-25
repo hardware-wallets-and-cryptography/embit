@@ -78,7 +78,114 @@ class _PreviousTransactionTrackingView(PSBTView):
         return inp
 
 
+def _signing_fixture(n, kind="p2wpkh"):
+    """n synthetic inputs with previous transactions, all spendable by one key."""
+    key = ec.PrivateKey(b"\x03" * 32)
+    pub = key.get_public_key()
+    spk = script.p2tr(pub) if kind == "p2tr" else script.p2wpkh(pub)
+    previous = [
+        Transaction(
+            vin=[TransactionInput(bytes([i + 1]) * 32, 0)],
+            vout=[TransactionOutput(10_000, spk)],
+        )
+        for i in range(n)
+    ]
+    psbt = PSBT(
+        Transaction(
+            vin=[TransactionInput(tx.txid(), 0) for tx in previous],
+            vout=[TransactionOutput(n * 10_000 - 1_000, spk)],
+        )
+    )
+    for inp, tx in zip(psbt.inputs, previous):
+        inp.non_witness_utxo = tx
+        inp.witness_utxo = tx.vout[0]
+    return key, psbt
+
+
+def _signature_valid(honest, i, signed):
+    """Whether a signature PSBTView released for input i fits the honest PSBT."""
+    if signed.final_scriptwitness is not None:  # Taproot key path
+        pub = ec.PublicKey.from_xonly(honest.inputs[i].utxo.script_pubkey.data[2:])
+        sig = ec.SchnorrSig.parse(signed.final_scriptwitness.items[0])
+        return pub.schnorr_verify(sig, honest.sighash(i, sighash=SIGHASH.DEFAULT))
+    return any(
+        pub.verify(ec.Signature.parse(sig[:-1]), honest.sighash(i))
+        for pub, sig in signed.partial_sigs.items()
+    )
+
+
+def _storage_overstating_output(honest, delta):
+    """A stream serving `honest` with output 0 raised by `delta`, and the honest bytes.
+
+    Only the amount differs, so the honest bytes can overwrite the stream in
+    place, as tampered storage would.
+    """
+    shown = PSBT.parse(honest.serialize())
+    shown.outputs[0].value += delta
+    honest_raw, shown_raw = honest.serialize(), shown.serialize()
+    assert len(shown_raw) == len(honest_raw)
+    return BytesIO(shown_raw), honest_raw
+
+
 class PSBTViewTest(TestCase):
+
+    def test_signatures_commit_to_outputs_fee_reported(self):
+        """Outputs re-read for signing must be the ones fee() summed.
+
+        Storage overstates the output until fee() returns, so the wallet shows
+        a 100 sat fee. If signing hashes the honest outputs it re-reads, every
+        signature is valid for the honest transaction, which pays 1,000 sat.
+        One request is enough: no signature mixing is needed.
+        """
+        for kind in ("p2wpkh", "p2tr"):
+            key, honest = _signing_fixture(2, kind)
+            stream, honest_raw = _storage_overstating_output(honest, 900)
+            view = PSBTView.view(stream)
+            self.assertEqual(view.fee(), 100)
+            stream.seek(0)
+            stream.write(honest_raw)  # storage now serves the honest outputs
+            sigs = BytesIO()
+            try:
+                view.sign_with(key, sigs)
+            except PSBTError:
+                continue  # refusing to sign is safe
+            sigs.seek(0)
+            for i in range(view.num_inputs):
+                self.assertFalse(
+                    _signature_valid(honest, i, InputScope.read_from(sigs)),
+                    "%s input %d: signature valid for a %d sat fee; fee() showed 100"
+                    % (kind, i, honest.fee()),
+                )
+
+    def test_output_reads_after_fee_must_match_it(self):
+        """Every later read of an output must return what fee() summed.
+
+        Covers the reads that do not use the cached outputs hash: showing
+        outputs, legacy signing and SIGHASH_SINGLE signing.
+        """
+        root, legacy = _uncompressed_legacy_fixture()
+        key, segwit = _signing_fixture(2)
+        for honest, operation in (
+            (segwit, lambda view, sigs: view.output(0)),
+            (segwit, lambda view, sigs: view.vout(0)),
+            (legacy, lambda view, sigs: view.sign_with(root, sigs)),
+            (
+                segwit,
+                lambda view, sigs: view.sign_with(key, sigs, sighash=SIGHASH.SINGLE),
+            ),
+        ):
+            stream, honest_raw = _storage_overstating_output(honest, 900)
+            view = PSBTView.view(stream)
+            self.assertEqual(view.fee(), 100)
+            stream.seek(0)
+            stream.write(honest_raw)  # storage now serves the honest outputs
+            sigs = BytesIO()
+            with self.assertRaises(PSBTError) as error:
+                operation(view, sigs)
+            self.assertEqual(
+                str(error.exception), "Output 0 changed after it was checked"
+            )
+            self.assertEqual(sigs.getvalue(), b"")
 
     @skipUnless(
         sys.implementation.name == "cpython",

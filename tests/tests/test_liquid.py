@@ -47,6 +47,8 @@ class LiquidCompatibilityTest(TestCase):
             )
             self.assertEqual(count, 1)
             self.assertIn(sig, sigs.getvalue())
+        with self.assertRaises(NotImplementedError):
+            view.fee()
 
 
 _LIQUID_REQUIRED_FUNCS = [
