@@ -428,6 +428,21 @@ class PSBTView:
             self.stream, vout=vout, compress=compress, version=self.version
         )
 
+    def _verify_inputs(self, input_index=None, input_scope=None):
+        for i in range(self.num_inputs):
+            inp = input_scope if i == input_index else self.input(i)
+            vin = self.vin(i)
+            if inp.txid != vin.txid or inp.vout != vin.vout:
+                raise PSBTError("Input outpoint does not match transaction")
+            inp.verify()
+            # Release the previous transaction before parsing the next scope.
+            del inp
+
+    def verify(self) -> bool:
+        """Strictly verify every previous transaction in the unchanged stream."""
+        self._verify_inputs()
+        return True
+
     # compress is not used here, but may be used by subclasses (liquid)
     def vin(self, i, compress=None):
         if i < 0 or i >= self.num_inputs:

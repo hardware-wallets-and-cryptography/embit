@@ -1,9 +1,14 @@
-from unittest import TestCase
+import sys
+from unittest import TestCase, skipUnless
 from embit.psbtview import PSBTView
 from embit.psbt import PSBT, InputScope, CompressMode
-from embit import bip32, bip39
+from embit.transaction import Transaction, TransactionInput, TransactionOutput
+from embit import bip32, bip39, ec, script
 from binascii import a2b_base64, b2a_base64
 from io import BytesIO
+
+if sys.implementation.name == "cpython":
+    import weakref
 
 ROOT = bip32.HDKey.from_seed(
     bip39.mnemonic_to_seed(
@@ -28,7 +33,68 @@ PSBTS = [
 ]
 
 
+def _previous_transaction_retention_fixture():
+    key = ec.PrivateKey(b"\x02" * 32)
+    spk = script.p2wpkh(key.get_public_key())
+    previous = [
+        Transaction(
+            vin=[TransactionInput(bytes([i + 1]) * 32, 0)],
+            vout=[TransactionOutput(10_000, spk)]
+            + [TransactionOutput(1, script.Script(b"\x51")) for _ in range(1000)],
+        )
+        for i in range(3)
+    ]
+    psbt = PSBT(
+        Transaction(
+            vin=[TransactionInput(tx.txid(), 0) for tx in previous],
+            vout=[TransactionOutput(29_000, spk)],
+        )
+    )
+    for inp, tx in zip(psbt.inputs, previous):
+        inp.non_witness_utxo = tx
+        inp.witness_utxo = tx.vout[0]
+    return key, psbt.serialize()
+
+
+class _PreviousTransactionTrackingView(PSBTView):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._previous_transaction_refs = []
+        self.peak_live_previous_transactions = 0
+
+    def input(self, i, compress=None):
+        inp = super().input(i, compress=compress)
+        if inp.non_witness_utxo is not None:
+            self._previous_transaction_refs.append(weakref.ref(inp.non_witness_utxo))
+            live = sum(ref() is not None for ref in self._previous_transaction_refs)
+            self.peak_live_previous_transactions = max(
+                self.peak_live_previous_transactions, live
+            )
+        return inp
+
+
 class PSBTViewTest(TestCase):
+
+    @skipUnless(
+        sys.implementation.name == "cpython",
+        "Transaction-lifetime assertions require CPython reference counting",
+    )
+    def test_verify_releases_previous_transactions_between_inputs(self):
+        _, raw = _previous_transaction_retention_fixture()
+        view = _PreviousTransactionTrackingView.view(BytesIO(raw))
+        for i in range(view.num_inputs):
+            self.assertTrue(view.input(i).verify())
+        self.assertEqual(view.peak_live_previous_transactions, 1)
+
+        view.peak_live_previous_transactions = 0
+        self.assertTrue(view.verify())
+        # The shim lacks assertLessEqual. Check an upper bound, not an exact count:
+        # only the current previous transaction may be live.
+        self.assertTrue(
+            view.peak_live_previous_transactions <= 1,
+            "Verification retains the previous proof while parsing the next one",
+        )
+
     def test_scopes(self):
         """Tests that PSBT and PSBTView result in the same scopes and other constants"""
         for compress in [
