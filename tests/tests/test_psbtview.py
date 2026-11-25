@@ -102,6 +102,30 @@ def _signing_fixture(n, kind="p2wpkh"):
     return key, psbt
 
 
+class _ParseCountingView(PSBTView):
+    """Counts input scopes parsed from the stream."""
+
+    parses = 0
+
+    def input(self, i, compress=None):
+        self.parses += 1
+        return super().input(i, compress=compress)
+
+
+class _TamperedRereadView(PSBTView):
+    """Serves a false amount for input 1 after its first read (mutable storage)."""
+
+    reads = 0
+
+    def input(self, i, compress=None):
+        inp = super().input(i, compress=compress)
+        if i == 1:
+            self.reads += 1
+            if self.reads > 1:
+                inp.witness_utxo.value = 1
+        return inp
+
+
 def _signature_valid(honest, i, signed):
     """Whether a signature PSBTView released for input i fits the honest PSBT."""
     if signed.final_scriptwitness is not None:  # Taproot key path
@@ -192,6 +216,64 @@ def _released_scopes(sigs):
 
 
 class PSBTViewTest(TestCase):
+
+    def test_signing_input_by_input_parses_each_input_twice(self):
+        """One scan per view; each signature re-parses only its own input."""
+        n = 8
+        for kind in ("p2wpkh", "p2tr"):
+            key, psbt = _signing_fixture(n, kind)
+            raw = psbt.serialize()
+            view = _ParseCountingView.view(BytesIO(raw))
+            for i in range(n):
+                extra = InputScope(vin=psbt.inputs[i].vin)
+                count = view.sign_input(i, key, BytesIO(), extra_scope_data=extra)
+                self.assertEqual(count, 1)
+            self.assertEqual(view.parses, 2 * n)
+            view.clear_cache()
+            self.assertTrue(view.verify())
+            self.assertEqual(view.parses, 3 * n)
+
+            view = _ParseCountingView.view(BytesIO(raw))
+            self.assertEqual(view.fee(), 1_000)
+            self.assertEqual(view.sign_with(key, BytesIO()), n)
+            self.assertEqual(view.parses, 2 * n)
+
+    def test_cached_scan_still_checks_the_signed_input(self):
+        root, honest, requests = _fee_attack_fixture()
+        view = PSBTView.view(BytesIO(honest.serialize()))
+        self.assertEqual(view.fee(), 99_990_000)  # scans and caches the stream
+        # A merged scope with a false amount is still rejected after the scan.
+        extra = InputScope(vin=honest.inputs[0].vin)
+        extra.witness_utxo = requests[1].inputs[0].witness_utxo
+        sigs = BytesIO()
+        with self.assertRaises(PSBTError) as error:
+            view.sign_input(0, root, sigs, extra_scope_data=extra)
+        self.assertEqual(
+            str(error.exception), "Witness UTXO does not match previous transaction"
+        )
+        self.assertEqual(sigs.getvalue(), b"")
+
+        # A merged scope may supply the signed input's previous transaction,
+        # but every other input still needs its own.
+        request = PSBT.parse(honest.serialize())
+        request.inputs[0].non_witness_utxo = None
+        view = PSBTView.view(BytesIO(request.serialize()))
+        extra = InputScope(vin=honest.inputs[0].vin)
+        extra.non_witness_utxo = honest.inputs[0].non_witness_utxo
+        self.assertEqual(view.sign_input(0, root, BytesIO(), extra_scope_data=extra), 1)
+        with self.assertRaises(PSBTError) as error:
+            view.sign_input(1, root, BytesIO())
+        self.assertEqual(str(error.exception), "Missing non_witness_utxo")
+
+    def test_sign_with_rechecks_each_input_it_signs(self):
+        """Data re-read for signing is checked again, not trusted from the scan."""
+        root, honest, _ = _fee_attack_fixture()
+        view = _TamperedRereadView.view(BytesIO(honest.serialize()))
+        with self.assertRaises(PSBTError) as error:
+            view.sign_with(root, BytesIO())
+        self.assertEqual(
+            str(error.exception), "Witness UTXO does not match previous transaction"
+        )
 
     def test_signatures_commit_to_outputs_fee_reported(self):
         """Outputs re-read for signing must be the ones fee() summed.

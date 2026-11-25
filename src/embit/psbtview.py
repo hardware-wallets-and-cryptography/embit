@@ -284,6 +284,9 @@ class PSBTView:
         self._hash_prevouts = None
         self._hash_sequence = None
         self._hash_outputs = None
+        # per-input results of _scan_inputs()
+        self._input_utxos = None
+        self._input_facts = None
         # results of _pin_outputs()
         self._output_digests = None
         self._output_total = None
@@ -445,20 +448,86 @@ class PSBTView:
         self._check_output(i, scope.vout)
         return scope
 
-    def _verify_inputs(self, input_index=None, input_scope=None, amounts=None):
+    # Bits recorded per stream input by _scan_inputs(verify=True)
+    _FACT_VERIFIED = 1  # previous transaction present and verified
+    _FACT_INVALID = 2  # previous transaction present but does not match
+
+    def _scan_inputs(self, verify=True):
+        """Parse every input of the stream once per view and cache the results.
+
+        Records each input's (amount, scriptPubKey) for fee() and Taproot
+        sighashes. With verify=True it also verifies every previous transaction
+        that is present and records the facts _verify_inputs() needs. Like
+        signing, this relies on the stream not changing afterwards;
+        clear_cache() forces a new scan.
+        """
+        if self._input_utxos is not None and (
+            not verify or self._input_facts is not None
+        ):
+            return
+        utxos = []
+        facts = bytearray(self.num_inputs) if verify else None
         for i in range(self.num_inputs):
-            inp = input_scope if i == input_index else self.input(i)
-            vin = self.vin(i)
-            if inp.txid != vin.txid or inp.vout != vin.vout:
-                raise PSBTError("Input outpoint does not match transaction")
-            inp.verify()
-            if amounts is not None:  # fee() sums amounts verified in this pass
-                amounts.append(inp.utxo.value)
+            inp = self.input(i)
+            if verify:
+                try:
+                    if inp.verify(ignore_missing=True):
+                        facts[i] |= self._FACT_VERIFIED
+                except PSBTError:
+                    # Raised by _verify_inputs() unless a merged scope replaces it
+                    facts[i] |= self._FACT_INVALID
+            try:
+                utxo = inp.utxo
+            except IndexError:  # output index beyond an unverified transaction
+                utxo = None
+            utxos.append(None if utxo is None else (utxo.value, utxo.script_pubkey))
             # Release the previous transaction before parsing the next scope.
-            del inp
+            del inp, utxo
+        self._input_utxos = utxos
+        if verify:
+            self._input_facts = facts
+
+    def _verify_inputs(self, input_index=None, input_scope=None):
+        """Strictly verify every input's previous transaction.
+
+        Stream inputs come from the per-view scan, so this parses nothing after
+        the first call. input_scope replaces the stream's scope at input_index
+        and is checked on every call. Its UTXO must match the scanned one, which
+        fee() reported, unless the scan found that input invalid.
+        """
+        self._scan_inputs(verify=True)
+        missing = False
+        for i, fact in enumerate(self._input_facts):
+            if input_scope is not None and i == input_index:
+                vin = self.vin(i)
+                if input_scope.txid != vin.txid or input_scope.vout != vin.vout:
+                    raise PSBTError("Input outpoint does not match transaction")
+                verified = input_scope.verify(ignore_missing=True)
+                # A re-read or merged UTXO must equal the one fee() used.
+                scanned = self._input_utxos[i]
+                if scanned is not None and not (fact & self._FACT_INVALID):
+                    utxo = input_scope.utxo
+                    if (
+                        utxo is None
+                        or utxo.value != scanned[0]
+                        or utxo.script_pubkey != scanned[1]
+                    ):
+                        raise PSBTError("Input %d changed after it was checked" % i)
+            else:
+                if fact & self._FACT_INVALID:
+                    # Parse it again to raise the original error.
+                    self.input(i).verify(ignore_missing=True)
+                    raise PSBTError("Input %d changed after it was checked" % i)
+                verified = fact & self._FACT_VERIFIED
+            missing = missing or not verified
+        if missing:
+            raise PSBTError("Missing non_witness_utxo")
 
     def verify(self) -> bool:
-        """Strictly verify every previous transaction in the unchanged stream."""
+        """Strictly verify every previous transaction in the stream.
+
+        The stream is checked once per view; clear_cache() forces a new check.
+        """
         self._verify_inputs()
         return True
 
@@ -469,20 +538,17 @@ class PSBTView:
         and signatures commit to the outputs summed here.
         """
         _validate_verify_utxos(verify_utxos)
-        amounts = []
         if verify_utxos:
-            self._verify_inputs(amounts=amounts)
+            self._verify_inputs()
         else:
-            for i in range(self.num_inputs):
-                try:
-                    utxo = self.input(i).utxo
-                except IndexError:  # output index beyond an unverified transaction
-                    utxo = None
-                if utxo is None:
-                    raise PSBTError("Missing previous utxo on input %d" % i)
-                amounts.append(utxo.value)
+            self._scan_inputs(verify=False)
+        total = 0
+        for i, utxo in enumerate(self._input_utxos):
+            if utxo is None:
+                raise PSBTError("Missing previous utxo on input %d" % i)
+            total += utxo[0]
         self._pin_outputs()
-        return sum(amounts) - self._output_total
+        return total - self._output_total
 
     def _pin_outputs(self):
         """Read every output once; later output reads must return the same.
@@ -523,7 +589,7 @@ class PSBTView:
 
         vin(), hash_prevouts(), hash_sequence() and therefore every sighash use
         this pass, and input() rejects a scope that disagrees with it, so the
-        proofs verify() checks belong to the outpoints signed, even if
+        proofs _scan_inputs() checks belong to the outpoints signed, even if
         the stream changes. Transaction version and locktime are read here
         too: the whole unsigned transaction is read before fee() returns.
         clear_cache() forces a new pass.
@@ -865,13 +931,17 @@ class PSBTView:
         inp = self.input(i) if input_scope is None else input_scope
 
         if inp.is_taproot:
+            # Other inputs come from the per-view scan; this input from its scope
+            self._scan_inputs(verify=False)
             values = []
             scripts = []
-            # TODO: not very optimal. Maybe use build_cache() or something?
-            for idx in range(self.num_inputs):
-                scope = inp if idx == i else self.input(idx)
-                values.append(scope.utxo.value)
-                scripts.append(scope.utxo.script_pubkey)
+            for idx, utxo in enumerate(self._input_utxos):
+                if idx == i:
+                    utxo = (inp.utxo.value, inp.utxo.script_pubkey)
+                elif utxo is None:
+                    raise PSBTError("Missing input UTXO")
+                values.append(utxo[0])
+                scripts.append(utxo[1])
             return self.sighash_taproot(
                 i,
                 script_pubkeys=scripts,
@@ -1145,12 +1215,13 @@ class PSBTView:
         Sighash kwarg is set to SIGHASH.DEFAULT, for segwit and legacy it's replaced to SIGHASH.ALL
         so if PSBT is asking to sign with a different sighash this function won't sign.
         If you want to sign with sighashes provided in the PSBT - set sighash=None.
-        All input UTXOs are verified before the first signature is written.
+        All input UTXOs are checked before the first signature is written, as in
+        fee(), and each input is checked again as it is signed.
         verify_utxos=False explicitly permits unchecked metadata.
         """
         _validate_verify_utxos(verify_utxos)
         if verify_utxos:
-            self.verify()
+            self._verify_inputs()
         counter = 0
         for i in range(self.num_inputs):
             # check if it's a descriptor, and sign with
@@ -1159,12 +1230,12 @@ class PSBTView:
                 for k in root.keys:
                     if hasattr(k, "is_private") and k.is_private:
                         counter += self.sign_input(
-                            i, k, sig_stream, sighash=sighash, verify_utxos=False
+                            i, k, sig_stream, sighash=sighash, verify_utxos=verify_utxos
                         )
             else:
                 # just sign with the key
                 counter += self.sign_input(
-                    i, root, sig_stream, sighash=sighash, verify_utxos=False
+                    i, root, sig_stream, sighash=sighash, verify_utxos=verify_utxos
                 )
             # add separator
             sig_stream.write(b"\x00")
