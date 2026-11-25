@@ -193,6 +193,28 @@ class PSBTTest(TestCase):
         self.assertEqual(str(error.exception), "Missing non_witness_utxo")
         self.assertTrue(all(not inp.partial_sigs for inp in honest.inputs))
 
+    def test_batch_signing_skips_foreign_input_without_signing_script(self):
+        for script_type in ("p2wsh", "p2sh-p2wpkh"):
+            root, honest, _ = _fee_attack_fixture(script_type)
+            key = root.derive([0]).key
+            honest.inputs[1].witness_script = None
+            honest.inputs[1].redeem_script = None
+            honest.inputs[1].bip32_derivations = {}
+            sc = honest.inputs[0].signing_script
+            if sc.script_type() == "p2wpkh":
+                sc = script.p2pkh_from_p2wpkh(sc)
+            expected = honest.tx.sighash_segwit(0, sc, honest.inputs[0].utxo.value)
+            for compress in (CompressMode.KEEP_ALL, CompressMode.PARTIAL):
+                for signer in (key, root):
+                    request = PSBT.parse(honest.serialize(), compress=compress)
+                    self.assertTrue(request.verify())
+                    self.assertEqual(request.fee(), 99_990_000)
+                    self.assertEqual(request.sign_with(signer), 1)
+                    pub = key.get_public_key()
+                    sig = request.inputs[0].partial_sigs[pub]
+                    self.assertTrue(pub.verify(ec.Signature.parse(sig[:-1]), expected))
+                    self.assertFalse(request.inputs[1].partial_sigs)
+
     def test_defaults_reverify_mutated_utxo(self):
         root, honest, requests = _fee_attack_fixture()
         self.assertTrue(honest.verify())
@@ -254,6 +276,28 @@ class PSBTTest(TestCase):
                 self.assertEqual(request.sign_with(root, verify_utxos=False), 2)
                 signed_inputs.append(request.inputs)
             _assert_signature_mixing(self, honest, requests, signed_inputs)
+
+    def test_script_commitments_before_signing(self):
+        for script_type, field, label in (
+            ("p2sh-p2wpkh", "redeem_script", "Redeem"),
+            ("p2wsh", "witness_script", "Witness"),
+        ):
+            for missing in (False, True):
+                root, honest, _ = _fee_attack_fixture(script_type)
+                setattr(
+                    honest.inputs[0],
+                    field,
+                    None if missing else getattr(honest.inputs[1], field),
+                )
+                with self.assertRaises(PSBTError) as error:
+                    honest.sign_with(root)
+                expected = (
+                    "Missing " + field.replace("_", " ")
+                    if missing
+                    else label + " script does not match input UTXO"
+                )
+                self.assertEqual(str(error.exception), expected)
+                self.assertTrue(all(not inp.partial_sigs for inp in honest.inputs))
 
     def test_verify_requires_every_input_proof(self):
         """An optional proof check is not permission to trust the displayed fee."""

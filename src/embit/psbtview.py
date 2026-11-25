@@ -728,7 +728,7 @@ class PSBTView:
             )
 
         value = inp.utxo.value
-        sc = inp.witness_script or inp.redeem_script or inp.utxo.script_pubkey
+        sc = inp.signing_script
 
         # detect if it is a segwit input
         is_segwit = (
@@ -947,20 +947,21 @@ class PSBTView:
                 ser_string(sig_stream, inp.taproot_sigs[(pub, leaf)])
             return counter
 
-        h = self.sighash(i, sighash=inp_sighash, input_scope=inp)
-        sc = inp.witness_script or inp.redeem_script or inp.utxo.script_pubkey
+        if derived_keypairs or inp._has_signing_key(sec, pkh):
+            h = self.sighash(i, sighash=inp_sighash, input_scope=inp)
+            sc = inp.signing_script
 
-        # check if root is included in the script
-        if sec in sc.data or pkh in sc.data:
-            sig = root.sign(h)
-            # sig plus sighash flag
-            inp.partial_sigs[rootpub] = sig.serialize() + bytes([inp_sighash])
-            counter += 1
-        for prv, pub in derived_keypairs:
-            sig = prv.sign(h)
-            # sig plus sighash flag
-            inp.partial_sigs[pub] = sig.serialize() + bytes([inp_sighash])
-            counter += 1
+            # check if root is included in the script
+            if sec in sc.data or pkh in sc.data:
+                sig = root.sign(h)
+                # sig plus sighash flag
+                inp.partial_sigs[rootpub] = sig.serialize() + bytes([inp_sighash])
+                counter += 1
+            for prv, pub in derived_keypairs:
+                sig = prv.sign(h)
+                # sig plus sighash flag
+                inp.partial_sigs[pub] = sig.serialize() + bytes([inp_sighash])
+                counter += 1
         for pub in inp.partial_sigs:
             ser_string(sig_stream, b"\x02" + pub.serialize())
             ser_string(sig_stream, inp.partial_sigs[pub])

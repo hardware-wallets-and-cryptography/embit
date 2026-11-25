@@ -316,6 +316,31 @@ class InputScope(PSBTScope):
     def is_taproot(self):
         return self.utxo.script_pubkey.script_type() == "p2tr"
 
+    def _has_signing_key(self, sec, pkh):
+        """Candidate check only; signing_script still validates commitments."""
+        sc = self.witness_script or self.redeem_script or self.utxo.script_pubkey
+        return sec in sc.data or pkh in sc.data
+
+    @property
+    def signing_script(self):
+        """Return the script only after checking its UTXO commitments."""
+        if self.utxo is None:
+            raise PSBTError("Missing input UTXO")
+        committed = self.utxo.script_pubkey
+        if self.redeem_script is not None:
+            if script.p2sh(self.redeem_script) != committed:
+                raise PSBTError("Redeem script does not match input UTXO")
+            committed = self.redeem_script
+        elif committed.script_type() == "p2sh":
+            raise PSBTError("Missing redeem script")
+        if self.witness_script is not None:
+            if script.p2wsh(self.witness_script) != committed:
+                raise PSBTError("Witness script does not match input UTXO")
+            return self.witness_script
+        if committed.script_type() == "p2wsh":
+            raise PSBTError("Missing witness script")
+        return committed
+
     def verify(self, ignore_missing=False):
         """Verifies the hash of previous transaction provided in non_witness_utxo.
         We must verify on a hardware wallet even on segwit transactions to avoid
@@ -1007,7 +1032,7 @@ class PSBT(EmbitBase):
             )
 
         value = inp.utxo.value
-        sc = inp.witness_script or inp.redeem_script or inp.utxo.script_pubkey
+        sc = inp.signing_script
 
         # detect if it is a segwit input
         is_segwit = (
@@ -1224,9 +1249,12 @@ class PSBT(EmbitBase):
                     )
                 continue
 
+            if not derived_keypairs and not inp._has_signing_key(sec, pkh):
+                continue
+
             # hash can be reused
             h = self.sighash(i, sighash=inp_sighash)
-            sc = inp.witness_script or inp.redeem_script or inp.utxo.script_pubkey
+            sc = inp.signing_script
 
             # check if root itself is included in the script
             if sec in sc.data or pkh in sc.data:

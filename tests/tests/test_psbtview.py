@@ -153,6 +153,45 @@ class PSBTViewTest(TestCase):
                     self.assertEqual(str(error.exception), expected)
                     self.assertEqual(sigs.getvalue(), b"")
 
+    def test_batch_signing_skips_foreign_input_without_signing_script(self):
+        for script_type in ("p2wsh", "p2sh-p2wpkh"):
+            root, honest, _ = _fee_attack_fixture(script_type)
+            key = root.derive([0]).key
+            honest.inputs[1].witness_script = None
+            honest.inputs[1].redeem_script = None
+            honest.inputs[1].bip32_derivations = {}
+            sc = honest.inputs[0].signing_script
+            if sc.script_type() == "p2wpkh":
+                sc = script.p2pkh_from_p2wpkh(sc)
+            expected = honest.tx.sighash_segwit(0, sc, honest.inputs[0].utxo.value)
+            for compress in (CompressMode.KEEP_ALL, CompressMode.PARTIAL):
+                for signer in (key, root):
+                    view = PSBTView.view(BytesIO(honest.serialize()), compress=compress)
+                    self.assertEqual(self._verified_fee(view), 99_990_000)
+                    self.assertEqual(view.sign_input(0, signer, BytesIO()), 1)
+                    sigs = BytesIO()
+                    self.assertEqual(view.sign_with(signer, sigs), 1)
+                    sigs.seek(0)
+                    signed = InputScope.read_from(sigs)
+                    pub = key.get_public_key()
+                    sig = signed.partial_sigs[pub]
+                    self.assertTrue(pub.verify(ec.Signature.parse(sig[:-1]), expected))
+                    self.assertFalse(InputScope.read_from(sigs).partial_sigs)
+
+    def test_batch_signing_preserves_foreign_partial_signature_without_script(self):
+        root, honest, _ = _fee_attack_fixture("p2wsh")
+        foreign_key = root.derive([1]).key
+        self.assertEqual(honest.sign_with(foreign_key), 1)
+        foreign_sigs = dict(honest.inputs[1].partial_sigs)
+        honest.inputs[1].witness_script = None
+        honest.inputs[1].bip32_derivations = {}
+        view = PSBTView.view(BytesIO(honest.serialize()))
+        sigs = BytesIO()
+        self.assertEqual(view.sign_with(root.derive([0]).key, sigs), 1)
+        sigs.seek(0)
+        self.assertEqual(len(InputScope.read_from(sigs).partial_sigs), 1)
+        self.assertEqual(InputScope.read_from(sigs).partial_sigs, foreign_sigs)
+
     def test_default_signing_verifies_merged_scope(self):
         root, honest, requests = _fee_attack_fixture()
         view = PSBTView.view(BytesIO(honest.serialize()))
@@ -235,6 +274,30 @@ class PSBTViewTest(TestCase):
                 with self.assertRaises(PSBTError) as error:
                     view.sign_with(root, sigs)
                 self.assertEqual(str(error.exception), "Missing non_witness_utxo")
+                self.assertEqual(sigs.getvalue(), b"")
+
+    def test_script_commitments_before_signing(self):
+        for script_type, field, label in (
+            ("p2sh-p2wpkh", "redeem_script", "Redeem"),
+            ("p2wsh", "witness_script", "Witness"),
+        ):
+            for missing in (False, True):
+                root, honest, _ = _fee_attack_fixture(script_type)
+                setattr(
+                    honest.inputs[0],
+                    field,
+                    None if missing else getattr(honest.inputs[1], field),
+                )
+                view = PSBTView.view(BytesIO(honest.serialize()))
+                sigs = BytesIO()
+                with self.assertRaises(PSBTError) as error:
+                    view.sign_input(0, root, sigs)
+                expected = (
+                    "Missing " + field.replace("_", " ")
+                    if missing
+                    else label + " script does not match input UTXO"
+                )
+                self.assertEqual(str(error.exception), expected)
                 self.assertEqual(sigs.getvalue(), b"")
 
     def test_verify_all_inputs_before_releasing_signatures(self):
