@@ -339,6 +339,27 @@ class PSBTVersionTest(TestCase):
                     InputScope.read_from(BytesIO(data + b"\x00"), version=2)
                 self.assertEqual(str(error.exception), expected)
 
+    def test_zero_sequence_is_kept(self):
+        """nSequence 0 is valid. PSBT used to replace it with 0xffffffff, so
+        a PSBTv0 didn't serialize back to itself and PSBT computed sighashes
+        for a different transaction than the PSBT's and PSBTView's."""
+        tx = unsigned_tx()
+        tx.vin[0].sequence = 0
+        utxo = TransactionOutput(2000, Script(b"\x00\x14" + bytes(20)))
+        script_code = Script(b"\x76\xa9\x14" + bytes(20) + b"\x88\xac")
+        expected = tx.sighash_segwit(0, script_code, 2000)
+        for version in (0, 2):
+            psbt = PSBT(tx)
+            psbt.version = version
+            psbt.inputs[0].witness_utxo = utxo
+            raw = psbt.serialize()
+            parsed = PSBT.parse(raw)
+            self.assertEqual(parsed.tx.vin[0].sequence, 0)
+            self.assertEqual(parsed.serialize(), raw)
+            self.assertEqual(parsed.sighash_segwit(0, script_code, 2000), expected)
+            view = PSBTView.view(BytesIO(raw))
+            self.assertEqual(view.sighash_segwit(0, script_code, 2000), expected)
+
     def v2_with_input_field(self, key, value):
         """A PSBTv2 whose only input scope also holds key: value."""
         psbt = PSBT(unsigned_tx())

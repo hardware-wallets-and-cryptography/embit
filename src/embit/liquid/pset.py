@@ -134,7 +134,7 @@ class LInputScope(InputScope):
         return LTransactionInput(
             self.txid,
             self.vout,
-            sequence=(self.sequence or 0xFFFFFFFF),
+            sequence=0xFFFFFFFF if self.sequence is None else self.sequence,
             asset_issuance=self.asset_issuance,
         )
 
@@ -143,7 +143,7 @@ class LInputScope(InputScope):
         return LTransactionInput(
             self.txid,
             self.vout,
-            sequence=(self.sequence or 0xFFFFFFFF),
+            sequence=0xFFFFFFFF if self.sequence is None else self.sequence,
             asset_issuance=self.asset_issuance,
             witness=TxInWitness(self.issue_rangeproof, self.token_rangeproof),
         )

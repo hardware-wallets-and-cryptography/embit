@@ -119,6 +119,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `PSBT` and `PSET` replaced an input's sequence of 0 with `0xffffffff` when
+  they built the transaction (`PSBT.tx`, `PSET.tx`, `PSET.blinded_tx`). A
+  PSBTv0 with such an input serialized to a different unsigned transaction,
+  and `PSBT` computed sighashes and signatures for that transaction rather than
+  the one in the PSBT, which `PSBTView` signs. When every input had sequence 0,
+  the re-serialized transaction no longer enforced its nLockTime. A sequence of
+  0 is kept now; only a missing PSBTv2 sequence defaults to `0xffffffff`.
 - `embit.util.key.generate_privkey()` drew keys from the non-cryptographic
   `random` module. Nothing in embit calls it; it uses `misc.secure_randint()`
   (the OS random source) now.
