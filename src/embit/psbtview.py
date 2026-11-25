@@ -703,11 +703,7 @@ class PSBTView:
         """
         vin = self._pinned_vin(i)
         sequence = 0xFFFFFFFF if scope.sequence is None else scope.sequence
-        if (
-            scope.txid != vin.txid
-            or scope.vout != vin.vout
-            or sequence != vin.sequence
-        ):
+        if scope.txid != vin.txid or scope.vout != vin.vout or sequence != vin.sequence:
             raise PSBTError("Input %d changed after it was checked" % i)
 
     # compress is not used here, but may be used by subclasses (liquid)
@@ -1131,7 +1127,7 @@ class PSBTView:
         if fingerprint:
             # if taproot derivations are present add them
             for pub in inp.taproot_bip32_derivations:
-                (_leafs, derivation) = inp.taproot_bip32_derivations[pub]
+                _leafs, derivation = inp.taproot_bip32_derivations[pub]
                 if derivation.fingerprint == fingerprint:
                     # Add only if not already present
                     if (pub, derivation) not in bip32_derivations:

@@ -81,7 +81,7 @@ def _released_witnesses(sig_stream):
     return witnesses
 
 
-KEY ="tprv8ZgxMBicQKsPf27gmh4DbQqN2K6xnXA7m7AeceqQVGkRYny3X49sgcufzbJcq4k5eaGZDMijccdDzvQga2Saqd78dKqN52QwLyqgY8apX3j"
+KEY = "tprv8ZgxMBicQKsPf27gmh4DbQqN2K6xnXA7m7AeceqQVGkRYny3X49sgcufzbJcq4k5eaGZDMijccdDzvQga2Saqd78dKqN52QwLyqgY8apX3j"
 ROOT = HDKey.from_string(KEY)
 NET = NETWORKS["regtest"]
 
@@ -242,9 +242,9 @@ class TaprootTest(TestCase):
             # remove final scriptwitness to test signing with root
             inp.final_scriptwitness = None
             # populate derivation; Taproot signing expects X-only pubkeys
-            inp.bip32_derivations[
-                PublicKey.from_xonly(prv.key.xonly())
-            ] = DerivationPath(ROOT.my_fingerprint, [0, i])
+            inp.bip32_derivations[PublicKey.from_xonly(prv.key.xonly())] = (
+                DerivationPath(ROOT.my_fingerprint, [0, i])
+            )
 
         # test signing with root key
         counter = unsigned.sign_with(ROOT, SIGHASH.ALL)

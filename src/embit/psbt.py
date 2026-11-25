@@ -1229,7 +1229,7 @@ class PSBT(EmbitBase):
             if fingerprint:
                 # if taproot derivations are present add them
                 for pub in inp.taproot_bip32_derivations:
-                    (_leafs, derivation) = inp.taproot_bip32_derivations[pub]
+                    _leafs, derivation = inp.taproot_bip32_derivations[pub]
                     if derivation.fingerprint == fingerprint:
                         # Add only if not already present
                         if (pub, derivation) not in bip32_derivations:
@@ -1307,7 +1307,10 @@ class PSBT(EmbitBase):
                 counter += 1
 
             for prv, pub in derived_keypairs:
-                if pub.sec() not in sc.data and hashes.hash160(pub.sec()) not in sc.data:
+                if (
+                    pub.sec() not in sc.data
+                    and hashes.hash160(pub.sec()) not in sc.data
+                ):
                     continue
                 sig = prv.sign(h)
                 # sig plus sighash flag
