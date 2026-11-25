@@ -1,5 +1,11 @@
 from collections import OrderedDict
-from .transaction import Transaction, TransactionOutput, TransactionInput, SIGHASH
+from .transaction import (
+    Transaction,
+    TransactionOutput,
+    TransactionInput,
+    SIGHASH,
+    _read_exact,
+)
 from . import compact
 from . import bip32
 from . import ec
@@ -985,6 +991,26 @@ class PSBT(EmbitBase):
             return cls.from_base64(s, compress=compress)
 
     @classmethod
+    def _parse_global_tx(cls, value):
+        """Parse PSBT_GLOBAL_UNSIGNED_TX.
+
+        BIP174 serializes it without witnesses, so a zero input count is
+        not the segwit marker, as Transaction.parse() would take it.
+        """
+        stream = BytesIO(value)
+        version = int.from_bytes(_read_exact(stream, 4), "little")
+        vin = []
+        for _ in range(compact.read_size(stream)):
+            vin.append(TransactionInput.read_from(stream))
+        vout = []
+        for _ in range(compact.read_size(stream)):
+            vout.append(TransactionOutput.read_from(stream))
+        locktime = int.from_bytes(_read_exact(stream, 4), "little")
+        if stream.read(1):
+            raise PSBTError("Unexpected data after the global transaction")
+        return cls.TX_CLS(version=version, vin=vin, vout=vout, locktime=locktime)
+
+    @classmethod
     def read_from(cls, stream, compress=CompressMode.KEEP_ALL):
         """
         Compress flag allows to load and verify non_witness_utxo
@@ -1007,7 +1033,7 @@ class PSBT(EmbitBase):
             # tx
             if key == b"\x00":
                 if tx is None:
-                    tx = cls.TX_CLS.parse(value)
+                    tx = cls._parse_global_tx(value)
                     # BIP-174: the global transaction must be unsigned
                     for inp in tx.vin:
                         if len(inp.script_sig.data) > 0:

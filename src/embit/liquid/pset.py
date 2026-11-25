@@ -518,6 +518,11 @@ class PSET(PSBT):
     # PSBT_OUT_SCRIPT for fee outputs (doc/pset.mediawiki)
     _V2_OUTPUT_FIELDS_REQUIRED = False
 
+    @classmethod
+    def _parse_global_tx(cls, value):
+        # Elements serializes an explicit witness flag: nothing is ambiguous
+        return cls.TX_CLS.parse(value)
+
     def unblind(self, blinding_key):
         for inp in self.inputs:
             inp.unblind(blinding_key)

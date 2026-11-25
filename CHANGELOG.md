@@ -142,6 +142,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requires each PSBTv2 input's previous txid and output index, as `PSBTView`
   already did. Liquid `PSET` outputs may still omit both fields, as Elements
   allows for blinded and fee outputs.
+- `PSBT.parse()` read the global unsigned transaction with segwit detection,
+  so BIP174's valid PSBTs whose transaction has no inputs failed with
+  `TransactionError` (the zero input count looked like a segwit marker), and a
+  transaction serialized with witnesses, which BIP174 forbids, was accepted.
+  It is read without witnesses now, as `PSBTView` already did; data after it
+  raises `PSBTError` instead of `EmbitError`.
 - A Taproot BIP32 derivation in a PSBT input or output could declare up to
   2^64 - 1 leaf hashes and keep parsing in a loop of empty reads. Parsing now
   stops with `PSBTError` at the first missing hash.
