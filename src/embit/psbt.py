@@ -214,6 +214,7 @@ class InputScope(PSBTScope):
         self.witness_utxo = None
         self._utxo = None
         self._txhash = None
+        self._utxo_commitment = b""
         self._verified = False
         self.partial_sigs = OrderedDict()
         self.sighash_type = None
@@ -323,9 +324,14 @@ class InputScope(PSBTScope):
             if self.txid == txid:
                 if self.vout is None or self.vout < 0 or self.vout > 0xFFFFFFFF:
                     raise PSBTError("Invalid previous output index")
-                if self._utxo is None and (
-                    self.non_witness_utxo is None
-                    or self.vout >= len(self.non_witness_utxo.vout)
+                if self._utxo is not None:
+                    commitment = hashes.sha256(
+                        self.vout.to_bytes(4, "little") + self._utxo.serialize()
+                    )
+                    if commitment != self._utxo_commitment:
+                        raise PSBTError("Cached previous output does not match input")
+                elif self.non_witness_utxo is None or self.vout >= len(
+                    self.non_witness_utxo.vout
                 ):
                     raise PSBTError("Previous output index out of range")
                 previous_output = (
@@ -366,6 +372,9 @@ class InputScope(PSBTScope):
                     value_stream.finish()
                     self._txhash = txhash
                     self._utxo = txout
+                    self._utxo_commitment = hashes.sha256(
+                        self.vout.to_bytes(4, "little") + txout.serialize()
+                    )
                 else:
                     tx = self.TX_CLS.read_from(value_stream)
                     value_stream.finish()

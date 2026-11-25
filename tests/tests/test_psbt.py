@@ -228,6 +228,22 @@ class PSBTTest(TestCase):
                     operation()
             self.assertTrue(all(not inp.partial_sigs for inp in request.inputs))
 
+    def test_cached_proof_cannot_authorize_mutated_output(self):
+        root, honest, _ = _fee_attack_fixture()
+        for change in ("amount", "index"):
+            request = PSBT.parse(honest.serialize(), compress=CompressMode.PARTIAL)
+            self.assertTrue(request.verify())
+            if change == "amount":
+                request.inputs[1].utxo.value = 20_000
+                request.inputs[1].witness_utxo.value = 20_000
+            else:
+                request.inputs[1].vout = 1
+            for operation in (request.fee, lambda: request.sign_with(root)):
+                with self.assertRaises(PSBTError):
+                    operation()
+            self.assertFalse(request.is_verified)
+            self.assertTrue(all(not inp.partial_sigs for inp in request.inputs))
+
     def test_segwit_v0_signature_mixing_evidence(self):
         """The explicit unchecked path remains unsafe for offline fee approval."""
         for script_type in ("p2wpkh", "p2sh-p2wpkh", "p2wsh"):
