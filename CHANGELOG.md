@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Bare `except:` clauses (backend detection, `repr()`, Liquid unblinding)
+  also caught `KeyboardInterrupt` and `SystemExit`; they catch `ImportError` or
+  `Exception` now.
 - `slip39.Share.mnemonic()` padded 160- and 240-bit shares, whose value needs
   no padding, with an extra word, producing a mnemonic that does not parse.
   Shares of the 128 and 256 bits that `ShareSet.generate_shares()` creates are

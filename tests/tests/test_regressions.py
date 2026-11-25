@@ -10,7 +10,7 @@ from io import BytesIO
 from unittest import TestCase
 
 from embit import base58, ec
-from embit.base import EmbitError
+from embit.base import EmbitBase, EmbitError
 from embit.bip32 import HARDENED_INDEX, HDError, HDKey, parse_path
 from embit.descriptor import Descriptor
 from embit.descriptor.arguments import AllowedDerivation
@@ -222,3 +222,17 @@ class RegressionTest(TestCase):
         self.assertEqual(parsed.share_bit_length, 160)
         self.assertEqual(parsed.mnemonic(), share)
         self.assertEqual(Share.parse(parsed.mnemonic()).value, parsed.value)
+
+    def test_repr_does_not_swallow_interrupts(self):
+        """D9: bare except clauses also caught KeyboardInterrupt."""
+
+        class Broken(EmbitBase):
+            def __init__(self, exc):
+                self.exc = exc
+
+            def to_string(self):
+                raise self.exc
+
+        self.assertEqual(repr(Broken(ValueError("x"))), "Broken()")
+        with self.assertRaises(KeyboardInterrupt):
+            repr(Broken(KeyboardInterrupt()))
