@@ -2,6 +2,10 @@
 
 import io
 
+# Largest length or count a serialized object may declare, as MAX_SIZE in
+# Bitcoin Core's src/serialize.h. Checked before any data is read.
+MAX_SIZE = 0x02000000
+
 
 def to_bytes(i: int) -> bytes:
     """encodes an integer as a compact int"""
@@ -51,3 +55,15 @@ def read_from(stream) -> int:
     if res < (0xFD if bytes_to_read == 2 else 1 << (4 * bytes_to_read)):
         raise ValueError("Non-canonical compact integer")
     return res
+
+
+def read_size(stream) -> int:
+    """Reads a compact int that is a length or a count of items.
+
+    Raises ValueError if it is larger than MAX_SIZE, before the caller reads
+    or allocates anything for it.
+    """
+    size = read_from(stream)
+    if size > MAX_SIZE:
+        raise ValueError("Size %d is larger than MAX_SIZE" % size)
+    return size

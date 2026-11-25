@@ -67,7 +67,7 @@ class Script(EmbitBase):
 
     @classmethod
     def read_from(cls, stream):
-        l = compact.read_from(stream)
+        l = compact.read_size(stream)
         data = stream.read(l)
         if len(data) != l:
             raise ValueError("Cant read %d bytes" % l)
@@ -106,10 +106,10 @@ class Witness(EmbitBase):
 
     @classmethod
     def read_from(cls, stream):
-        num = compact.read_from(stream)
+        num = compact.read_size(stream)
         items = []
         for _ in range(num):
-            length = compact.read_from(stream)
+            length = compact.read_size(stream)
             data = stream.read(length)
             if len(data) != length:
                 raise ValueError("Incomplete witness item")

@@ -118,7 +118,7 @@ class Proof(EmbitBase):
 
     @classmethod
     def read_from(cls, stream):
-        l = compact.read_from(stream)
+        l = compact.read_size(stream)
         data = stream.read(l)
         return cls(data)
 
@@ -261,12 +261,12 @@ class LTransaction(Transaction):
         if flag == b"\x01":
             has_witness = True
         h.update(b"\x00")
-        num_vin = compact.read_from(stream)
+        num_vin = compact.read_size(stream)
         h.update(compact.to_bytes(num_vin))
         for i in range(num_vin):
             txin = LTransactionInput.read_from(stream)
             h.update(txin.serialize())
-        num_vout = compact.read_from(stream)
+        num_vout = compact.read_size(stream)
         h.update(compact.to_bytes(num_vout))
         if idx >= num_vout or idx < 0:
             raise TransactionError(
@@ -292,11 +292,11 @@ class LTransaction(Transaction):
         has_witness = False
         if stream.read(1) == b"\x01":
             has_witness = True
-        num_vin = compact.read_from(stream)
+        num_vin = compact.read_size(stream)
         vin = []
         for i in range(num_vin):
             vin.append(LTransactionInput.read_from(stream))
-        num_vout = compact.read_from(stream)
+        num_vout = compact.read_size(stream)
         vout = []
         for i in range(num_vout):
             vout.append(LTransactionOutput.read_from(stream))

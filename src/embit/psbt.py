@@ -108,7 +108,7 @@ def ser_string(stream, s: bytes) -> int:
 
 
 def read_string(stream) -> bytes:
-    l = compact.read_from(stream)
+    l = compact.read_size(stream)
     s = stream.read(l)
     if len(s) != l:
         raise PSBTError("Failed to read %d bytes" % l)
@@ -116,7 +116,7 @@ def read_string(stream) -> bytes:
 
 
 def skip_string(stream) -> int:
-    l = compact.read_from(stream)
+    l = compact.read_size(stream)
     stream.seek(l, 1)
     return len(compact.to_bytes(l)) + l
 
@@ -413,7 +413,7 @@ class InputScope(PSBTScope):
             elif self.non_witness_utxo is not None:
                 raise PSBTError("Duplicated utxo value")
             else:
-                length = compact.read_from(stream)
+                length = compact.read_size(stream)
                 value_stream = _BoundedReader(stream, length)
                 # we verified and saved utxo
                 if self.compress and self.txid and self.vout is not None:
