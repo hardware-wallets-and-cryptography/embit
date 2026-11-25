@@ -26,7 +26,7 @@ class Slip39Test(TestCase):
                 [
                     "duckling enlarge academic academic email result length solution fridge kidney coal piece deal husband erode duke ajar music cargo fitness"
                 ],
-                SyntaxError,
+                ValueError,
             ],
             [
                 "5. Basic sharing 2-of-3 (128 bits)",
@@ -136,7 +136,7 @@ class Slip39Test(TestCase):
                 [
                     "theory painting academic academic campus sweater year military elder discuss acne wildlife boring employer fused large satoshi bundle carbon diagnose anatomy hamster leaves tracks paces beyond phantom capital marvel lips facility obtain sister"
                 ],
-                SyntaxError,
+                ValueError,
             ],
             [
                 "24. Basic sharing 2-of-3 (256 bits)",
@@ -246,7 +246,7 @@ class Slip39Test(TestCase):
                 [
                     "fraction necklace academic academic award teammate mouse regular testify coding building member verdict purchase blind camera duration email prepare spirit quarter"
                 ],
-                SyntaxError,
+                ValueError,
             ],
         ]
         for test_name, mnemonics, error in test_cases:

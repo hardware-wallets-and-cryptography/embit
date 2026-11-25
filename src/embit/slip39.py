@@ -99,6 +99,10 @@ class Share:
     def parse(cls, mnemonic):
         # convert mnemonic into bits
         words = mnemonic.split()
+        # 7 words of metadata and checksum, at least 128 bits of share value,
+        # and at most 8 bits of padding (SLIP-0039 "Invalid mnemonic length")
+        if len(words) < 20 or (len(words) - 7) * 10 % 16 > 8:
+            raise ValueError("Invalid mnemonic length")
         indices = [SLIP39_WORDS.index(word) for word in words]
         if not rs1024_verify_checksum(b"shamir", indices):
             raise ValueError("Invalid Checksum")
@@ -114,7 +118,7 @@ class Share:
             value = (value << 10) | index
         share_bit_length = (len(indices) - 7) * 10 // 16 * 16
         if value >> share_bit_length != 0:
-            raise SyntaxError("Share not 0-padded properly")
+            raise ValueError("Share not 0-padded properly")
         if share_bit_length < 128:
             raise ValueError("not enough bits")
         return cls(

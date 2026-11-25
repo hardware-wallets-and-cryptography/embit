@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raised `IndexError`, and for indexes outside `[0, 2^32)` or hardened
   indexes outside `[0, 2^31)`. Those parsed before and failed on derivation
   with `OverflowError`; `-1h` was read as the non-hardened index `2^31 - 1`.
+- `slip39.Share.parse()` raises `ValueError` instead of `SyntaxError` for
+  non-zero padding bits, and `ValueError` for shares shorter than 20 words
+  (which raised `IndexError`) or with more than 8 bits of padding (which were
+  accepted), as SLIP-0039 requires.
 - `script.address_to_scriptpubkey()` and `Script.from_address()` raise
   `EmbitError` for a base58 address with an unknown version byte, which
   returned `None`, and for a payload that is not 20 bytes, which returned a
