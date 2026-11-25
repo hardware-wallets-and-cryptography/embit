@@ -316,9 +316,10 @@ class ParsingTest(TestCase):
             )
 
     def test_megabyte_strings_are_bounded(self):
-        # Base58 decoding is quadratic: a 1 MB address took minutes.
-        # A megabyte string doesn't fit MicroPython's heap; at 50 KB base58
-        # decoding took about 6 s there.
+        # Base58 decoding and number parsing were quadratic: a 1 MB address
+        # took minutes, a 1 MB timelock in a descriptor 99 s.
+        # A megabyte string doesn't fit MicroPython's heap; at 50 KB the
+        # quadratic parsers took 1.8 to 6.5 s there.
         length = 50000 if MICROPYTHON else 1000000
         for parse, prefix, filler, suffix in (
             (base58.decode, "", "z", ""),
@@ -327,6 +328,11 @@ class ParsingTest(TestCase):
             (address_to_scriptpubkey, "1", "z", ""),
             (lambda s: bech32.decode("bc", s), "bc1", "q", ""),
             (bip39.mnemonic_to_bytes, "", "abandon ", ""),
+            (Descriptor.from_string, "wsh(", "a", ""),
+            (Descriptor.from_string, "wpkh(", "z", ")"),
+            (Descriptor.from_string, "wsh(older(", "9", "))"),
+            (Descriptor.from_string, "wsh(older(", "0", "1))"),
+            (Descriptor.from_string, "wsh(", "v", ":older(1))"),
         ):
             # one string at a time, as MicroPython's heap can't hold them all
             s = prefix + filler * (length // len(filler)) + suffix

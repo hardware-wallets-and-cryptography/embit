@@ -46,6 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   computed, and for a negative index, which raised `OverflowError`.
 - Descriptors raise `DescriptorError` for an empty derivation index such as
   `xpub.../0//1` or `<0;;1>`, which raised `IndexError`.
+- Miniscript numbers (thresholds and timelocks) must have at least one digit
+  and be at most 2^31 - 1, or parsing raises `ArgumentError`, as in Bitcoin
+  Core. An empty number such as `older()` was read as 0 and accepted in
+  Taproot leaves, and a 1 MB number took minutes to parse.
 - Miniscript nested deeper than `MAX_MINISCRIPT_DEPTH` (16 fragments and
   wrappers, `embit.descriptor.miniscript`) raises `MiniscriptError` while
   parsing. Deep nesting raised `RecursionError` (at about 1000 levels on
