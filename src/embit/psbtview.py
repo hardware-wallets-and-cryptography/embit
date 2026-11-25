@@ -727,16 +727,41 @@ class PSBTView:
         """Read output i from the stream without checking it."""
         if self.tx:
             return self.tx.vout(i)
-
         self.seek_to_scope(self.num_inputs + i)
-        v = self.get_value(b"\x03", from_current=True)
-        value = int.from_bytes(v, "little")
+        return self._read_scope_output(i)
 
-        self.seek_to_scope(self.num_inputs + i)
-        v = self.get_value(b"\x04", from_current=True)
-        script_pubkey = Script(v)
+    # PSBT_OUT_AMOUNT and PSBT_OUT_SCRIPT
+    _OUTPUT_FIELDS = (b"\x03", b"\x04")
 
-        return TransactionOutput(value, script_pubkey)
+    def _read_scope_output(self, i):
+        """Read the amount and script of the PSBTv2 output scope at the stream
+        position. As in OutputScope, each key must match exactly and appear
+        once, and the amount is 8 bytes: a prefix match or a duplicate could
+        select another value than the one PSBT.parse() reads.
+        """
+        fields = {}
+        while True:
+            key_len = compact.read_size(self.stream)
+            if key_len == 0:  # separator
+                break
+            key = self.stream.read(1)
+            if len(key) != 1:
+                raise PSBTError("Truncated output %d" % i)
+            if key not in self._OUTPUT_FIELDS:
+                self.stream.seek(key_len - 1, 1)
+                skip_string(self.stream)
+                continue
+            if key_len != 1:
+                raise PSBTError("Invalid PSBTv2 field key in output %d" % i)
+            if key in fields:
+                raise PSBTError("Duplicated amount or script in output %d" % i)
+            fields[key] = read_string(self.stream)
+        if len(fields) != len(self._OUTPUT_FIELDS):
+            raise PSBTError("Missing amount or script in output %d" % i)
+        if len(fields[b"\x03"]) != 8:
+            raise PSBTError("Invalid amount in output %d" % i)
+        value = int.from_bytes(fields[b"\x03"], "little")
+        return TransactionOutput(value, Script(fields[b"\x04"]))
 
     @property
     def locktime(self):

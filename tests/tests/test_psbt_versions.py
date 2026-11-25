@@ -340,6 +340,66 @@ class PSBTVersionTest(TestCase):
                     str(error.exception), "Missing previous outpoint in input 0"
                 )
 
+    def v2_with_output(self, output_fields):
+        """A PSBTv2 whose only output scope holds output_fields."""
+        psbt = PSBT(unsigned_tx())
+        psbt.version = 2
+        # an input amount lets fee() reach the outputs
+        psbt.inputs[0].witness_utxo = TransactionOutput(1500, Script(b"\x51"))
+        raw = psbt.serialize()
+        scope = key_value(b"\x03", (1000).to_bytes(8, "little"))
+        scope += key_value(b"\x04", b"\x51")
+        self.assertTrue(raw.endswith(scope + b"\x00"))
+        return raw[: -len(scope) - 1] + output_fields + b"\x00"
+
+    def test_v2_output_amount_and_script_are_required_and_unique(self):
+        amount = key_value(b"\x03", (1000).to_bytes(8, "little"))
+        script = key_value(b"\x04", b"\x51")
+        for fields in (
+            script,
+            amount,
+            b"",
+            amount + amount + script,
+            amount + script + key_value(b"\x03", (5).to_bytes(8, "little")),
+            amount + script + script,
+            key_value(b"\x03", (1000).to_bytes(7, "little")) + script,
+            key_value(b"\x03", (1000).to_bytes(9, "little")) + script,
+            amount + script + key_value(b"\x03\x00", (5).to_bytes(8, "little")),
+        ):
+            raw = self.v2_with_output(fields)
+            with self.assertRaises(PSBTError):
+                PSBT.parse(raw)
+            # used to raise TypeError for a missing field and to read the
+            # first of two amounts where PSBT.parse() used the last one
+            for operation in (
+                lambda v: v.vout(0),
+                lambda v: v.output(0),
+                lambda v: v.fee(verify_utxos=False),
+            ):
+                with self.assertRaises(PSBTError):
+                    operation(PSBTView.view(BytesIO(raw)))
+        raw = self.v2_with_output(amount + key_value(b"\xfc\x00", b"x") + script)
+        self.assertEqual(PSBT.parse(raw).outputs[0].value, 1000)
+        self.assertEqual(PSBTView.view(BytesIO(raw)).vout(0).value, 1000)
+        self.assertEqual(PSBTView.view(BytesIO(raw)).fee(verify_utxos=False), 500)
+
+    def test_v2_requires_previous_outpoint(self):
+        # PSBTView already required both fields; PSBT.parse() accepted the
+        # scope and its tx property failed later
+        tx = unsigned_tx()
+        for field in (
+            key_value(b"\x0e", bytes(reversed(tx.vin[0].txid))),
+            key_value(b"\x0f", tx.vin[0].vout.to_bytes(4, "little")),
+        ):
+            psbt = PSBT(tx)
+            psbt.version = 2
+            raw = psbt.serialize()
+            with self.assertRaises(PSBTError) as error:
+                PSBT.parse(raw.replace(field, b""))
+            self.assertEqual(
+                str(error.exception), "Missing previous outpoint in input 0"
+            )
+
     def test_v2_fields_reject_key_data(self):
         fields = [
             (InputScope, b"\x0e\x00", bytes(32)),

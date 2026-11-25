@@ -675,6 +675,8 @@ class OutputScope(PSBTScope):
         self.compress = compress
         self.value = None
         self.script_pubkey = None
+        # amount and script keys parsed so far; a vout argument doesn't count
+        self._v2_keys = set()
         if vout is not None:
             self.value = vout.value
             self.script_pubkey = vout.script_pubkey
@@ -743,10 +745,17 @@ class OutputScope(PSBTScope):
             else:
                 self.bip32_derivations[pub] = DerivationPath.parse(v)
 
-        elif k == b"\x03":
-            self.value = int.from_bytes(v, "little")
-        elif k == b"\x04":
-            self.script_pubkey = Script(v)
+        # PSBTv2 amount and script: one value each, as PSBTView reads them
+        elif k == b"\x03" or k == b"\x04":
+            if k in self._v2_keys:
+                raise PSBTError("Duplicated output amount or script")
+            if k == b"\x04":
+                self.script_pubkey = Script(v)
+            elif len(v) != 8:
+                raise PSBTError("Invalid output amount length")
+            else:
+                self.value = int.from_bytes(v, "little")
+            self._v2_keys.add(k)
 
         # PSBT_OUT_TAP_INTERNAL_KEY
         elif k[0] == 0x05:
@@ -817,6 +826,8 @@ class PSBT(EmbitBase):
     TX_CLS = Transaction
     # Accept witness-only UTXOs when every signature commits to all amounts
     _WITNESS_ONLY_TAPROOT = True
+    # Every PSBTv2 output must have PSBT_OUT_AMOUNT and PSBT_OUT_SCRIPT
+    _V2_OUTPUT_FIELDS_REQUIRED = True
 
     def __init__(self, tx=None, unknown={}, version=None):
         self.version = version  # None for v0
@@ -1025,7 +1036,21 @@ class PSBT(EmbitBase):
             psbt.outputs[i] = cls.PSBTOUT_CLS.read_from(
                 stream, compress=compress, vout=vout, version=version
             )
+        if version == 2:
+            cls._check_v2_scopes(psbt)
         return psbt
+
+    @classmethod
+    def _check_v2_scopes(cls, psbt):
+        """BIP370: inputs need their outpoint, outputs their amount and script."""
+        for i, inp in enumerate(psbt.inputs):
+            if inp.txid is None or inp.vout is None:
+                raise PSBTError("Missing previous outpoint in input %d" % i)
+        if not cls._V2_OUTPUT_FIELDS_REQUIRED:
+            return
+        for i, out in enumerate(psbt.outputs):
+            if out.value is None or out.script_pubkey is None:
+                raise PSBTError("Missing amount or script in output %d" % i)
 
     def parse_unknowns(self):
         for k in list(self.unknown):
