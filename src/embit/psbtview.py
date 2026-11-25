@@ -911,7 +911,14 @@ class PSBTView:
             else:
                 hdkey = root.derive(der)
 
-            if hdkey.xonly() != pub.xonly():
+            if (
+                hdkey.xonly() != pub.xonly()
+                if inp.is_taproot
+                else (
+                    hdkey.get_public_key().sec(compressed=True)
+                    != pub.sec(compressed=True)
+                )
+            ):
                 raise PSBTError("Derivation path doesn't look right")
             # Insert into derived_keypairs if not present
             if (hdkey.key, pub) not in derived_keypairs:

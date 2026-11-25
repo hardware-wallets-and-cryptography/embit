@@ -124,6 +124,25 @@ def _fee_attack_fixture(script_type="p2wpkh"):
     return root, honest, requests
 
 
+def _uncompressed_legacy_fixture():
+    root = HDKey.from_seed(bytes(range(32)))
+    pub = root.derive([0]).get_public_key()
+    pub.compressed = False
+    previous = Transaction(
+        vin=[TransactionInput(b"\x01" * 32, 0)],
+        vout=[TransactionOutput(10_000, script.p2pkh(pub))],
+    )
+    psbt = PSBT(
+        Transaction(
+            vin=[TransactionInput(previous.txid(), 0)],
+            vout=[TransactionOutput(9_000, script.p2wpkh(root.get_public_key()))],
+        )
+    )
+    psbt.inputs[0].non_witness_utxo = previous
+    psbt.inputs[0].bip32_derivations[pub] = DerivationPath(root.my_fingerprint, [0])
+    return root, PSBT.parse(psbt.serialize())
+
+
 def _assert_signature_mixing(testcase, honest, requests, signed_inputs):
     """A false amount spoils its own signature, but not the other input's."""
     for request in requests:
@@ -308,6 +327,32 @@ class PSBTTest(TestCase):
         honest.inputs[1].bip32_derivations = {}
         self.assertEqual(honest.sign_with(root), 0)
         self.assertTrue(all(not inp.partial_sigs for inp in honest.inputs))
+
+    def test_derived_key_requires_full_sec_match(self):
+        for compressed in (True, False):
+            root, honest, _ = _fee_attack_fixture()
+            pub = root.derive([0]).get_public_key()
+            negated = ec.PublicKey.parse(bytes([5 - pub.sec()[0]]) + pub.sec()[1:])
+            negated.compressed = compressed
+            honest.inputs[0].bip32_derivations = {
+                negated: DerivationPath(root.my_fingerprint, [0])
+            }
+            with self.assertRaises(PSBTError) as error:
+                honest.sign_with(root)
+            self.assertEqual(str(error.exception), "Derivation path doesn't look right")
+            self.assertTrue(all(not inp.partial_sigs for inp in honest.inputs))
+
+    def test_sign_uncompressed_legacy_derivation(self):
+        root, psbt = _uncompressed_legacy_fixture()
+        self.assertTrue(psbt.verify())
+        self.assertEqual(psbt.fee(), 1_000)
+        # Legacy P2PKH permits uncompressed keys; BIP32 derives the same point
+        # compressed. Comparing SEC formats must not reject a valid derivation.
+        self.assertEqual(psbt.sign_with(root), 1)
+        pub = next(iter(psbt.inputs[0].bip32_derivations))
+        sig = psbt.inputs[0].partial_sigs[pub]
+        self.assertEqual(sig[-1], SIGHASH.ALL)
+        self.assertTrue(pub.verify(ec.Signature.parse(sig[:-1]), psbt.sighash(0)))
 
     def test_verify_requires_every_input_proof(self):
         """An optional proof check is not permission to trust the displayed fee."""

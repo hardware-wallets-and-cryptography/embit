@@ -2,13 +2,14 @@ import sys
 from unittest import TestCase, skipUnless
 from embit.psbtview import PSBTView
 from embit.psbt import PSBT, InputScope, CompressMode, DerivationPath, PSBTError
-from embit.transaction import Transaction, TransactionInput, TransactionOutput
+from embit.transaction import SIGHASH, Transaction, TransactionInput, TransactionOutput
 from embit import bip32, bip39, ec, script
 from binascii import a2b_base64, b2a_base64
 from io import BytesIO
 from .test_psbt import (
     _fee_attack_fixture,
     _assert_signature_mixing,
+    _uncompressed_legacy_fixture,
 )
 
 if sys.implementation.name == "cpython":
@@ -310,6 +311,38 @@ class PSBTViewTest(TestCase):
         sigs = BytesIO()
         self.assertEqual(view.sign_input(0, root, sigs), 0)
         self.assertEqual(sigs.getvalue(), b"")
+
+    def test_derived_key_requires_full_sec_match(self):
+        for compressed in (True, False):
+            root, honest, _ = _fee_attack_fixture()
+            pub = root.derive([0]).get_public_key()
+            negated = ec.PublicKey.parse(bytes([5 - pub.sec()[0]]) + pub.sec()[1:])
+            negated.compressed = compressed
+            honest.inputs[0].bip32_derivations = {
+                negated: DerivationPath(root.my_fingerprint, [0])
+            }
+            view = PSBTView.view(BytesIO(honest.serialize()))
+            sigs = BytesIO()
+            with self.assertRaises(PSBTError) as error:
+                view.sign_input(0, root, sigs)
+            self.assertEqual(str(error.exception), "Derivation path doesn't look right")
+            self.assertEqual(sigs.getvalue(), b"")
+
+    def test_sign_uncompressed_legacy_derivation(self):
+        root, psbt = _uncompressed_legacy_fixture()
+        view = PSBTView.view(BytesIO(psbt.serialize()))
+        self.assertTrue(view.verify())
+        sigs = BytesIO()
+        # The streaming signer must also match the full key point, not reject
+        # an uncompressed legacy key because BIP32 uses compressed SEC encoding.
+        self.assertEqual(view.sign_input(0, root, sigs), 1)
+        sigs.write(b"\x00")
+        sigs.seek(0)
+        signed = InputScope.read_from(sigs)
+        pub = next(iter(psbt.inputs[0].bip32_derivations))
+        sig = signed.partial_sigs[pub]
+        self.assertEqual(sig[-1], SIGHASH.ALL)
+        self.assertTrue(pub.verify(ec.Signature.parse(sig[:-1]), psbt.sighash(0)))
 
     def test_verify_all_inputs_before_releasing_signatures(self):
         """A bad second input must be found before signing the valid first one."""
