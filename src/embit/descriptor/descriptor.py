@@ -7,6 +7,13 @@ from .miniscript import Miniscript, Multi, Sortedmulti
 from .arguments import Key
 from .taptree import TapTree
 
+# Largest scripts Bitcoin Core accepts in descriptors: a P2SH redeem script is
+# pushed when spending, and consensus limits pushes to MAX_SCRIPT_ELEMENT_SIZE;
+# P2WSH miniscript is limited to MAX_STANDARD_P2WSH_SCRIPT_SIZE, the largest
+# witness script standard policy relays.
+MAX_P2SH_SCRIPT_SIZE = 520
+MAX_P2WSH_SCRIPT_SIZE = 3600
+
 
 class Descriptor(DescriptorBase):
     def __init__(
@@ -36,6 +43,17 @@ class Descriptor(DescriptorBase):
             branches = {k.num_branches for k in miniscript.keys}
             if len(branches) > 1:
                 raise DescriptorError("All branches should have the same length")
+            if wsh or sh:
+                # compiled: Key.__len__ assumes compressed keys
+                size = len(miniscript.compile())
+                if wsh and size > MAX_P2WSH_SCRIPT_SIZE:
+                    raise DescriptorError(
+                        "P2WSH script is larger than %d bytes" % MAX_P2WSH_SCRIPT_SIZE
+                    )
+                if not wsh and size > MAX_P2SH_SCRIPT_SIZE:
+                    raise DescriptorError(
+                        "P2SH script is larger than %d bytes" % MAX_P2SH_SCRIPT_SIZE
+                    )
         self.sh = sh
         self.wsh = wsh
         self.key = key
