@@ -98,11 +98,9 @@ def _validate_global_fields(version, has_tx, fields):
     for key in _GLOBAL_COUNT_FIELDS:
         if key in fields:
             try:
-                count = compact.from_bytes(fields[key])
-            except (ValueError, RuntimeError):
-                count = None
-            if count is None or compact.to_bytes(count) != fields[key]:
-                raise PSBTError("Invalid global count")
+                compact.from_bytes(fields[key])
+            except ValueError as e:
+                raise PSBTError("Invalid global count") from e
 
 
 def ser_string(stream, s: bytes) -> int:
