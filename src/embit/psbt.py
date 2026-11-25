@@ -21,6 +21,21 @@ def _validate_verify_utxos(value: object) -> None:
         raise PSBTError("verify_utxos must be a boolean")
 
 
+def _commits_to_all_amounts(inp, sighash=None) -> bool:
+    """Whether a signature for this input commits to every input's amount.
+
+    True only for P2TR inputs signed without ANYONECANPAY: a BIP341 signature
+    then commits to the amount and scriptPubKey of every input, so a false
+    witness_utxo anywhere in the transaction makes it invalid. `sighash` is
+    the requested sighash; None means the input's own PSBT sighash type.
+    """
+    utxo = inp.utxo
+    if utxo is None or utxo.script_pubkey.script_type() != "p2tr":
+        return False
+    effective = inp.sighash_type if sighash is None else sighash
+    return not (effective is not None and effective & SIGHASH.ANYONECANPAY)
+
+
 class _BoundedReader:
     """Sequential PSBT value reader; never reads outside the declared value."""
 
@@ -801,6 +816,8 @@ class PSBT(EmbitBase):
     PSBTIN_CLS = InputScope
     PSBTOUT_CLS = OutputScope
     TX_CLS = Transaction
+    # Accept witness-only UTXOs when every signature commits to all amounts
+    _WITNESS_ONLY_TAPROOT = True
 
     def __init__(self, tx=None, unknown={}, version=None):
         self.version = version  # None for v0
@@ -859,14 +876,31 @@ class PSBT(EmbitBase):
             or self.inputs[i].non_witness_utxo.vout[self.inputs[i].vout]
         )
 
-    def fee(self, verify_utxos: bool = True):
-        """Calculate the fee after verifying every input's previous transaction.
+    def _verify_utxos(self, sighash=None):
+        """Check input UTXOs before fee approval or signing.
 
+        Every previous transaction that is present must verify. Missing ones are
+        accepted only when every input is P2TR and no signature uses
+        ANYONECANPAY: those signatures commit to all input amounts, so a false
+        amount invalidates them instead of changing the fee.
+        """
+        self.verify(ignore_missing=self._WITNESS_ONLY_TAPROOT)
+        if all(inp.is_verified for inp in self.inputs):
+            return
+        if not all(_commits_to_all_amounts(inp, sighash) for inp in self.inputs):
+            raise PSBTError("Missing non_witness_utxo")
+
+    def fee(self, verify_utxos: bool = True):
+        """Calculate the fee after checking every input's UTXO.
+
+        Previous transactions must be present and match, except when every
+        input is P2TR and none uses ANYONECANPAY. Then the fee is not verified
+        but binding: any Taproot signature over a false amount is invalid.
         verify_utxos=False is an unchecked compatibility path, not fee approval.
         """
         _validate_verify_utxos(verify_utxos)
         if verify_utxos:
-            self.verify()
+            self._verify_utxos()
         fee = sum([self.utxo(i).value for i in range(len(self.inputs))])
         fee -= sum([out.value for out in self.tx.vout])
         return fee
@@ -1063,14 +1097,14 @@ class PSBT(EmbitBase):
         sighash=SIGHASH.DEFAULT,
         verify_utxos: bool = True,
     ) -> int:
-        """Sign a taproot input after verifying all previous transactions."""
+        """Sign a taproot input after checking every input's UTXO, as in fee()."""
         _validate_verify_utxos(verify_utxos)
         # get input ourselves if not provided
         inp = inp or self.inputs[input_index]
         if verify_utxos:
-            self.verify()
+            self._verify_utxos(sighash)
             if inp is not self.inputs[input_index]:
-                inp.verify()
+                inp.verify(ignore_missing=True)
                 original = self.inputs[input_index]
                 if (
                     inp.vin.serialize() != original.vin.serialize()
@@ -1132,12 +1166,13 @@ class PSBT(EmbitBase):
         for segwit and legacy it's replaced to SIGHASH.ALL
         so if PSBT is asking to sign with a different sighash this function won't sign.
         If you want to sign with sighashes provided in the PSBT - set sighash=None.
-        All input UTXOs are verified before signing. verify_utxos=False explicitly
-        permits unchecked metadata and must not be used for offline fee approval.
+        All input UTXOs are checked before signing, as in fee(). verify_utxos=False
+        explicitly permits unchecked metadata and must not be used for offline
+        fee approval.
         """
         _validate_verify_utxos(verify_utxos)
         if verify_utxos:
-            self.verify()
+            self._verify_utxos(sighash)
         counter = 0  # sigs counter
         # check if it's a descriptor, and sign with all private keys in this descriptor
         if hasattr(root, "keys"):

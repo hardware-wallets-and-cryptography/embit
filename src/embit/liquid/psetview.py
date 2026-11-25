@@ -123,6 +123,8 @@ class PSETView(PSBTView):
     PSBTIN_CLS = LInputScope
     PSBTOUT_CLS = LOutputScope
     TX_CLS = GlobalLTransactionView
+    # Elements commitments differ from BIP341: requested checks stay strict
+    _WITNESS_ONLY_TAPROOT = False
 
     def fee(self, verify_utxos: bool = False) -> int:
         raise NotImplementedError("Use PSET.fee(): Liquid fees are explicit outputs")

@@ -6,7 +6,7 @@ from embit.liquid.pset import PSET
 from embit.liquid.psetview import PSETView
 from embit.liquid.transaction import LTransaction, LTransactionInput, LTransactionOutput
 from embit.liquid import slip77
-from embit.script import Script, p2wpkh
+from embit.script import Script, p2tr, p2wpkh
 from embit.psbt import PSBTError
 from embit.liquid.descriptor import LDescriptor
 from embit.descriptor.errors import DescriptorError
@@ -49,6 +49,16 @@ class LiquidCompatibilityTest(TestCase):
             self.assertIn(sig, sigs.getvalue())
         with self.assertRaises(NotImplementedError):
             view.fee()
+
+        # The Bitcoin witness-only Taproot exception does not apply to Liquid.
+        pset.inputs[0].witness_utxo.script_pubkey = p2tr(key.get_public_key())
+        taproot_view = PSETView.view(BytesIO(pset.serialize()))
+        for operation in (
+            lambda: pset.sign_with(key, verify_utxos=True),
+            lambda: taproot_view.sign_with(key, BytesIO(), verify_utxos=True),
+        ):
+            with self.assertRaises(PSBTError):
+                operation()
 
 
 _LIQUID_REQUIRED_FUNCS = [

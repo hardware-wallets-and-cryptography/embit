@@ -503,6 +503,8 @@ class PSET(PSBT):
     PSBTIN_CLS = LInputScope
     PSBTOUT_CLS = LOutputScope
     TX_CLS = LTransaction
+    # Elements commitments differ from BIP341: requested checks stay strict
+    _WITNESS_ONLY_TAPROOT = False
 
     def unblind(self, blinding_key):
         for inp in self.inputs:
