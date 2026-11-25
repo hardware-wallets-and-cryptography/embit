@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `OverflowError`; `-1h` was read as the non-hardened index `2^31 - 1`.
 - Descriptors raise `DescriptorError` for an empty derivation index such as
   `xpub.../0//1` or `<0;;1>`, which raised `IndexError`.
+- Miniscript nested deeper than `MAX_MINISCRIPT_DEPTH` (16 fragments and
+  wrappers, `embit.descriptor.miniscript`) raises `MiniscriptError` while
+  parsing. Deep nesting raised `RecursionError` (at about 1000 levels on
+  CPython and below 20 on MicroPython 1.12 with a 32 KB stack).
 - `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
   of `RuntimeError` on truncated input, and reject integers that are not in
   their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's

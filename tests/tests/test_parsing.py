@@ -1,12 +1,16 @@
 """Defensive checks for complete fields and nested transaction framing."""
 
-from binascii import a2b_base64, unhexlify
+import sys
+from binascii import a2b_base64, hexlify, unhexlify
 from hashlib import sha256
 from io import BytesIO
 from unittest import TestCase
 
 from embit import compact
 from embit.base import EmbitError
+from embit.descriptor import Descriptor
+from embit.descriptor.errors import DescriptorError
+from embit.descriptor.miniscript import MAX_MINISCRIPT_DEPTH
 from embit.psbt import CompressMode, InputScope, OutputScope, PSBT, PSBTError
 from embit.psbtview import GlobalTransactionView, PSBTView
 from embit.liquid.psetview import GlobalLTransactionView, PSETView
@@ -24,6 +28,9 @@ from embit.transaction import (
     TransactionOutput,
 )
 from .test_psbtview import PSBTS
+
+# MicroPython's unix port has a 2 MB heap and an 80 KB stack
+MICROPYTHON = sys.implementation.name == "micropython"
 
 try:
     from time import perf_counter as clock
@@ -206,6 +213,33 @@ class ParsingTest(TestCase):
             ((leaves, der),) = scope.taproot_bip32_derivations.values()
             self.assertEqual(leaves, [bytes(32)])
             self.assertEqual((der.fingerprint, der.derivation), (origin[:4], [0]))
+
+    def test_miniscript_nesting_is_bounded(self):
+        # Every level recursed while parsing, verifying and compiling: depth
+        # 1000 raised RecursionError, and far less overflows MicroPython.
+        key = "02" + hexlify(XONLY).decode()
+        deep = 1000 if MICROPYTHON else 10000
+        for desc in (
+            "wsh(" + "and_v(v:pk(%s)," % key * deep + "pk(%s)" % key + ")" * deep + ")",
+            "wsh(" + "c" * deep + ":pk_k(%s))" % key,
+            "wsh(" + "or_i(0," * deep + "pk(%s)" % key + ")" * deep + ")",
+        ):
+            start = clock()
+            with self.assertRaises(DescriptorError):
+                Descriptor.from_string(desc)
+            self.assertTrue(clock() - start < 1)
+        # and_v(v:older(1), ...) adds one level, its v:older(1) argument two
+        for levels in (MAX_MINISCRIPT_DEPTH - 2, MAX_MINISCRIPT_DEPTH - 1):
+            ms = "and_v(v:older(1)," * levels + "older(1)" + ")" * levels
+            if levels + 2 > MAX_MINISCRIPT_DEPTH:
+                with self.assertRaises(DescriptorError):
+                    Descriptor.from_string("wsh(%s)" % ms)
+                continue
+            desc = Descriptor.from_string("wsh(%s)" % ms)
+            self.assertEqual(str(desc), "wsh(%s)" % ms)
+            self.assertEqual(len(desc.miniscript), len(desc.miniscript.compile()))
+            self.assertEqual(desc.keys, [])
+            desc.script_pubkey()
 
     def test_witness(self):
         for items in ([], [b""], [b"", b"abc", b""]):

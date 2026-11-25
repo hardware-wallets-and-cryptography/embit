@@ -3,6 +3,11 @@ from .errors import MiniscriptError
 from .base import DescriptorBase
 from .arguments import Key, KeyHash, Number, Raw32, Raw20
 
+# Deepest nesting of fragments and wrappers that read_from() accepts. verify(),
+# compile(), str(), len() and keys recurse once per level, and MicroPython's
+# 16 KB stack on STM32 handles about 17 levels. Real policies stay below 10.
+MAX_MINISCRIPT_DEPTH = 16
+
 
 class Miniscript(DescriptorBase):
     def __init__(self, *args, **kwargs):
@@ -53,7 +58,7 @@ class Miniscript(DescriptorBase):
         return self.TYPE
 
     @classmethod
-    def read_from(cls, s, taproot=False):
+    def read_from(cls, s, taproot=False, depth=0):
         def wrapped(m_script):
             for w in reversed(wrappers):
                 if w not in WRAPPER_NAMES:
@@ -69,6 +74,12 @@ class Miniscript(DescriptorBase):
         wrappers = ""
         if ":" in op:
             wrappers, op = op.split(":")
+        # every wrapper is a level of its own in the parsed tree
+        depth += len(wrappers) + 1
+        if depth > MAX_MINISCRIPT_DEPTH:
+            raise MiniscriptError(
+                "Miniscript is nested deeper than %d levels" % MAX_MINISCRIPT_DEPTH
+            )
         # handle boolean literals: 0 or 1
         if op in ("0", "1"):
             miniscript = JustOne() if op == "1" else JustZero()
@@ -79,23 +90,29 @@ class Miniscript(DescriptorBase):
             raise MiniscriptError("Unknown operator '%s'" % op)
         # number of arguments, classes of args, compile fn, type, validity checker
         MiniscriptCls = OPERATORS[OPERATOR_NAMES.index(op)]
-        args = MiniscriptCls.read_arguments(s, taproot=taproot)
+        args = MiniscriptCls.read_arguments(s, taproot=taproot, depth=depth)
         miniscript = MiniscriptCls(*args, taproot=taproot)
         return wrapped(miniscript)
 
+    @staticmethod
+    def _read_argument(argcls, s, taproot, depth):
+        if issubclass(argcls, Miniscript):
+            return argcls.read_from(s, taproot=taproot, depth=depth)
+        return argcls.read_from(s, taproot=taproot)
+
     @classmethod
-    def read_arguments(cls, s, taproot=False):
+    def read_arguments(cls, s, taproot=False, depth=0):
         args = []
         if cls.NARGS is None:
             if type(cls.ARGCLS) == tuple:
                 firstcls, nextcls = cls.ARGCLS
             else:
                 firstcls, nextcls = cls.ARGCLS, cls.ARGCLS
-            args.append(firstcls.read_from(s, taproot=taproot))
+            args.append(cls._read_argument(firstcls, s, taproot, depth))
             while True:
                 char = s.read(1)
                 if char == b",":
-                    args.append(nextcls.read_from(s, taproot=taproot))
+                    args.append(cls._read_argument(nextcls, s, taproot, depth))
                 elif char == b")":
                     break
                 else:
@@ -104,7 +121,7 @@ class Miniscript(DescriptorBase):
                     )
         else:
             for i in range(cls.NARGS):
-                args.append(cls.ARGCLS.read_from(s, taproot=taproot))
+                args.append(cls._read_argument(cls.ARGCLS, s, taproot, depth))
                 if i < cls.NARGS - 1:
                     char = s.read(1)
                     if char != b",":
@@ -122,7 +139,12 @@ class Miniscript(DescriptorBase):
         return len(self.compile())
 
     def len_args(self):
-        return sum([len(arg) for arg in self.args])
+        # a loop, not a comprehension: MicroPython runs those as a nested
+        # call, a frame more for every level of a deep miniscript
+        n = 0
+        for arg in self.args:
+            n += len(arg)
+        return n
 
 
 ########### Known fragments (miniscript operators) ##############
@@ -798,6 +820,9 @@ OPERATOR_NAMES = [cls.NAME for cls in OPERATORS]
 
 
 class Wrapper(OneArg):
+    # Wrappers compile their argument with self.arg.compile(), not the carg
+    # property: a frame less per level, which MicroPython's stack needs at
+    # MAX_MINISCRIPT_DEPTH, and v: compiles it once.
     ARGCLS = Miniscript
 
     @property
@@ -817,7 +842,7 @@ class A(Wrapper):
     TYPE = "W"
 
     def inner_compile(self):
-        return b"\x6b" + self.carg + b"\x6c"
+        return b"\x6b" + self.arg.compile() + b"\x6c"
 
     def __len__(self):
         return len(self.arg) + 2
@@ -843,7 +868,7 @@ class S(Wrapper):
     TYPE = "W"
 
     def inner_compile(self):
-        return b"\x7c" + self.carg
+        return b"\x7c" + self.arg.compile()
 
     def __len__(self):
         return len(self.arg) + 1
@@ -871,7 +896,7 @@ class C(Wrapper):
     TYPE = "B"
 
     def inner_compile(self):
-        return self.carg + b"\xac"
+        return self.arg.compile() + b"\xac"
 
     def __len__(self):
         return len(self.arg) + 1
@@ -897,7 +922,7 @@ class T(Wrapper):
     TYPE = "B"
 
     def inner_compile(self):
-        return self.carg + Number(1).compile()
+        return self.arg.compile() + Number(1).compile()
 
     def __len__(self):
         return len(self.arg) + 1
@@ -929,7 +954,7 @@ class D(Wrapper):
     TYPE = "B"
 
     def inner_compile(self):
-        return b"\x76\x63" + self.carg + b"\x68"
+        return b"\x76\x63" + self.arg.compile() + b"\x68"
 
     def __len__(self):
         return len(self.arg) + 3
@@ -960,9 +985,10 @@ class V(Wrapper):
 
     def inner_compile(self):
         """Checks last check code and makes it verify"""
-        if self.carg[-1] in [0xAC, 0xAE, 0x9C, 0x87]:
-            return self.carg[:-1] + bytes([self.carg[-1] + 1])
-        return self.carg + b"\x69"
+        script = self.arg.compile()
+        if script[-1] in [0xAC, 0xAE, 0x9C, 0x87]:
+            return script[:-1] + bytes([script[-1] + 1])
+        return script + b"\x69"
 
     def verify(self):
         super().verify()
@@ -984,7 +1010,7 @@ class J(Wrapper):
     TYPE = "B"
 
     def inner_compile(self):
-        return b"\x82\x92\x63" + self.carg + b"\x68"
+        return b"\x82\x92\x63" + self.arg.compile() + b"\x68"
 
     def verify(self):
         super().verify()
@@ -1008,7 +1034,7 @@ class N(Wrapper):
     TYPE = "B"
 
     def inner_compile(self):
-        return self.carg + b"\x92"
+        return self.arg.compile() + b"\x92"
 
     def __len__(self):
         return len(self.arg) + 1
@@ -1033,7 +1059,7 @@ class L(Wrapper):
     TYPE = "B"
 
     def inner_compile(self):
-        return b"\x63" + Number(0).compile() + b"\x67" + self.carg + b"\x68"
+        return b"\x63" + Number(0).compile() + b"\x67" + self.arg.compile() + b"\x68"
 
     def __len__(self):
         return len(self.arg) + 4
@@ -1059,7 +1085,7 @@ class L(Wrapper):
 class U(L):
     # IF [X] ELSE 0 ENDIF
     def inner_compile(self):
-        return b"\x63" + self.carg + b"\x67" + Number(0).compile() + b"\x68"
+        return b"\x63" + self.arg.compile() + b"\x67" + Number(0).compile() + b"\x68"
 
     def __len__(self):
         return len(self.arg) + 4
