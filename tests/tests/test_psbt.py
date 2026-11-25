@@ -354,6 +354,28 @@ class PSBTTest(TestCase):
         self.assertEqual(sig[-1], SIGHASH.ALL)
         self.assertTrue(pub.verify(ec.Signature.parse(sig[:-1]), psbt.sighash(0)))
 
+    def test_legacy_witness_utxo_cannot_produce_invalid_signature(self):
+        """Reject misplaced witness metadata or sign with the legacy algorithm."""
+        root, psbt = _uncompressed_legacy_fixture()
+        inp = psbt.inputs[0]
+        inp.witness_utxo = inp.non_witness_utxo.vout[inp.vout]
+        expected = psbt.tx.sighash_legacy(
+            0, inp.non_witness_utxo.vout[inp.vout].script_pubkey, SIGHASH.ALL
+        )
+        try:
+            count = psbt.sign_with(root)
+        except PSBTError:
+            self.assertFalse(inp.partial_sigs)
+        else:
+            self.assertEqual(count, 1)
+            pub = next(iter(inp.bip32_derivations))
+            sig = inp.partial_sigs[pub]
+            self.assertEqual(sig[-1], SIGHASH.ALL)
+            self.assertTrue(
+                pub.verify(ec.Signature.parse(sig[:-1]), expected),
+                "P2PKH signature does not verify against the legacy sighash",
+            )
+
     def test_verify_requires_every_input_proof(self):
         """An optional proof check is not permission to trust the displayed fee."""
         root, honest, _ = _fee_attack_fixture()

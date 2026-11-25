@@ -1037,7 +1037,6 @@ class PSBT(EmbitBase):
         # detect if it is a segwit input
         is_segwit = (
             inp.witness_script
-            or inp.witness_utxo
             or inp.utxo.script_pubkey.script_type() in {"p2wpkh", "p2wsh"}
             or (
                 inp.redeem_script

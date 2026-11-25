@@ -344,6 +344,32 @@ class PSBTViewTest(TestCase):
         self.assertEqual(sig[-1], SIGHASH.ALL)
         self.assertTrue(pub.verify(ec.Signature.parse(sig[:-1]), psbt.sighash(0)))
 
+    def test_legacy_witness_utxo_cannot_produce_invalid_signature(self):
+        """Reject misplaced witness metadata or sign with the legacy algorithm."""
+        root, psbt = _uncompressed_legacy_fixture()
+        inp = psbt.inputs[0]
+        inp.witness_utxo = inp.non_witness_utxo.vout[inp.vout]
+        expected = psbt.tx.sighash_legacy(
+            0, inp.non_witness_utxo.vout[inp.vout].script_pubkey, SIGHASH.ALL
+        )
+        view = PSBTView.view(BytesIO(psbt.serialize()))
+        sigs = BytesIO()
+        try:
+            count = view.sign_with(root, sigs)
+        except PSBTError:
+            self.assertEqual(sigs.getvalue(), b"")
+        else:
+            self.assertEqual(count, 1)
+            sigs.seek(0)
+            signed = InputScope.read_from(sigs)
+            pub = next(iter(inp.bip32_derivations))
+            sig = signed.partial_sigs[pub]
+            self.assertEqual(sig[-1], SIGHASH.ALL)
+            self.assertTrue(
+                pub.verify(ec.Signature.parse(sig[:-1]), expected),
+                "P2PKH signature does not verify against the legacy sighash",
+            )
+
     def test_verify_all_inputs_before_releasing_signatures(self):
         """A bad second input must be found before signing the valid first one."""
         root, honest, requests = _fee_attack_fixture()
