@@ -125,6 +125,8 @@ class AllowedDerivation(DescriptorBase):
 
     @classmethod
     def parse_element(cls, d: str, allow_hardened=False, allow_set=True):
+        if len(d) == 0:
+            raise ArgumentError("Empty derivation index")
         # wildcard
         if d == "*":
             return None

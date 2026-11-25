@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `HDKey.parse()`, `read_from()`, `from_base58()` and `from_string()` raise
   `HDError` for an extended key shorter than 78 bytes. They used to raise
   `IndexError`, or `ECError` when only part of the key was missing.
+- `bip32.parse_path()` (and `HDKey.derive()` with a string path, descriptor
+  key origins) raises `HDError` for an empty element such as `m//1`, which
+  raised `IndexError`, and for indexes outside `[0, 2^32)` or hardened
+  indexes outside `[0, 2^31)`. Those parsed before and failed on derivation
+  with `OverflowError`; `-1h` was read as the non-hardened index `2^31 - 1`.
+- Descriptors raise `DescriptorError` for an empty derivation index such as
+  `xpub.../0//1` or `<0;;1>`, which raised `IndexError`.
 - `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
   of `RuntimeError` on truncated input, and reject integers that are not in
   their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's

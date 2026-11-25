@@ -284,10 +284,18 @@ def detect_version(path, default="xprv", network=None) -> bytes:
 
 
 def _parse_der_item(e: str) -> int:
+    if len(e) == 0:
+        raise HDError("Empty derivation path element")
     if e[-1] in {"h", "H", "'"}:
-        return int(e[:-1]) + HARDENED_INDEX
-    else:
-        return int(e)
+        idx = int(e[:-1])
+        # written without the 2^31 offset: -1h would be a non-hardened index
+        if idx < 0 or idx >= HARDENED_INDEX:
+            raise HDError("Hardened derivation index out of range: %s" % e)
+        return idx + HARDENED_INDEX
+    idx = int(e)
+    if idx < 0 or idx > 0xFFFFFFFF:
+        raise HDError("Derivation index out of range: %s" % e)
+    return idx
 
 
 def parse_path(path: str) -> list:
