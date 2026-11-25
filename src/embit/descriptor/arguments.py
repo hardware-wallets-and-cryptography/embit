@@ -17,6 +17,9 @@ class KeyOrigin:
         mfp = unhexlify(arr[0])
         if len(mfp) != 4:
             raise ArgumentError("Invalid fingerprint length")
+        # parse_path() drops a trailing "/", BIP380 rejects it in key origins
+        if "" in arr[1:]:
+            raise ArgumentError("Empty derivation element in key origin")
         arr[0] = "m"
         path = "/".join(arr)
         derivation = bip32.parse_path(path)
@@ -154,8 +157,10 @@ class AllowedDerivation(DescriptorBase):
                 raise ArgumentError("Hardened derivation is not allowed in %s" % d)
             idx = HARDENED_INDEX
             d = d[:-1]
+        if not bip32._is_decimal(d):
+            raise ArgumentError("Invalid derivation index: %s" % d[:20])
         i = int(d)
-        if i < 0 or i >= HARDENED_INDEX:
+        if i >= HARDENED_INDEX:
             raise ArgumentError(
                 "Derivation index can be in a range [0, %d)" % HARDENED_INDEX
             )

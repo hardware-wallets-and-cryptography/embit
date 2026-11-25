@@ -46,6 +46,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   computed, and for a negative index, which raised `OverflowError`.
 - Descriptors raise `DescriptorError` for an empty derivation index such as
   `xpub.../0//1` or `<0;;1>`, which raised `IndexError`.
+- Derivation indexes must be ASCII decimal digits, as BIP32 paths and BIP380
+  key expressions are written. `bip32.parse_path()` (and `HDKey.derive()`
+  with a string path, descriptor key origins) raises `HDError`, and descriptor
+  derivations after a key raise `ArgumentError`, for anything else. Python's
+  `int()` let `-0`, `+5`, ` 5`, `1_0` and non-ASCII digits through (BIP380
+  lists `[deadbeef/-0/-0/-0]` as invalid), and raised `ValueError` for other
+  non-numbers such as `*h`. Descriptor key origins with a trailing `/`, also
+  invalid in BIP380, raise `ArgumentError`.
 - Miniscript numbers (thresholds and timelocks) must have at least one digit
   and be at most 2^31 - 1, or parsing raises `ArgumentError`, as in Bitcoin
   Core. An empty number such as `older()` was read as 0 and accepted in

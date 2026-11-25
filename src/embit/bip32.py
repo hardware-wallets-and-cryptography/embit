@@ -286,17 +286,27 @@ def detect_version(path, default="xprv", network=None) -> bytes:
     return net[key]
 
 
+def _is_decimal(s: str) -> bool:
+    """Whether s is an index written in ASCII digits, as BIP32 paths and
+    BIP380 key expressions use. int() also takes signs, spaces, underscores
+    and non-ASCII digits, so "-0" would be read as 0."""
+    return len(s) > 0 and all("0" <= c <= "9" for c in s)
+
+
 def _parse_der_item(e: str) -> int:
     if len(e) == 0:
         raise HDError("Empty derivation path element")
-    if e[-1] in {"h", "H", "'"}:
-        idx = int(e[:-1])
-        # written without the 2^31 offset: -1h would be a non-hardened index
-        if idx < 0 or idx >= HARDENED_INDEX:
+    hardened = e[-1] in {"h", "H", "'"}
+    digits = e[:-1] if hardened else e
+    if not _is_decimal(digits):
+        raise HDError("Invalid derivation path element: %s" % e[:20])
+    idx = int(digits)
+    if hardened:
+        # written without the 2^31 offset
+        if idx >= HARDENED_INDEX:
             raise HDError("Hardened derivation index out of range: %s" % e)
         return idx + HARDENED_INDEX
-    idx = int(e)
-    if idx < 0 or idx > 0xFFFFFFFF:
+    if idx > 0xFFFFFFFF:
         raise HDError("Derivation index out of range: %s" % e)
     return idx
 
