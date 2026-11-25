@@ -57,6 +57,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Taproot trees in `tr()` descriptors deeper than BIP341's 128 levels
   (`MAX_TAPTREE_DEPTH`, `embit.descriptor.taptree`) raise `MiniscriptError`.
   They were accepted, and very deep ones raised `RecursionError`.
+- `multi()` and `sortedmulti()` take at most 20 keys, and `multi_a()` and
+  `sortedmulti_a()` at most 999, as in Bitcoin Core (`MAX_PUBKEYS_PER_MULTISIG`
+  and `MAX_PUBKEYS_PER_MULTI_A`). Parsing raises `MiniscriptError` at the first
+  extra key; any number of keys was accepted before.
 - `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
   of `RuntimeError` on truncated input, and reject integers that are not in
   their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's

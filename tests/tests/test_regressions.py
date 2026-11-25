@@ -5,6 +5,7 @@ an exception outside the error contract (EmbitError or ValueError), hung or
 returned an unusable value.
 """
 
+import sys
 from binascii import hexlify
 from io import BytesIO
 from unittest import TestCase
@@ -261,3 +262,27 @@ class RegressionTest(TestCase):
                     Descriptor.from_string(desc)
         desc = Descriptor.from_string("wsh(older(000002147483647))")
         self.assertEqual(str(desc), "wsh(older(2147483647))")
+
+    def test_multisig_key_limits(self):
+        """multi() and multi_a() took any number of keys. Bitcoin Core allows
+        at most 20 (MAX_PUBKEYS_PER_MULTISIG) and 999 (MAX_PUBKEYS_PER_MULTI_A)."""
+
+        def keys(n):
+            return ",".join("%s/%d" % (XPUB, i) for i in range(n))
+
+        cases = [
+            ("multi", 20, "wsh(%s(1,%s))"),
+            ("sortedmulti", 20, "sh(wsh(%s(1,%s)))"),
+        ]
+        # a thousand keys don't fit MicroPython's 2 MB heap
+        if sys.implementation.name != "micropython":
+            cases.append(("multi_a", 999, "tr(%s,%%s(1,%%s))" % XPUB))
+            cases.append(
+                ("sortedmulti_a", 999, "tr(%s,{pk(%s),%%s(1,%%s)})" % (XPUB, XPUB))
+            )
+        for fn, limit, template in cases:
+            s = template % (fn, keys(limit))
+            self.assertEqual(str(Descriptor.from_string(s)), s)
+            s = template % (fn, keys(limit + 1))
+            with self.assertRaises(DescriptorError):
+                Descriptor.from_string(s)

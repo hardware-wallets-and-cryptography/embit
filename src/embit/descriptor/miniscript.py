@@ -10,6 +10,9 @@ MAX_MINISCRIPT_DEPTH = 16
 
 
 class Miniscript(DescriptorBase):
+    # most keys a multi()-style fragment accepts, None for no limit
+    MAX_KEYS = None
+
     def __init__(self, *args, **kwargs):
         self.args = args
         self.taproot = kwargs.get("taproot", False)
@@ -112,6 +115,11 @@ class Miniscript(DescriptorBase):
             while True:
                 char = s.read(1)
                 if char == b",":
+                    # args[0] is the threshold, the rest are keys
+                    if cls.MAX_KEYS is not None and len(args) > cls.MAX_KEYS:
+                        raise MiniscriptError(
+                            "%s takes at most %d keys" % (cls.NAME, cls.MAX_KEYS)
+                        )
                     args.append(cls._read_argument(nextcls, s, taproot, depth))
                 elif char == b")":
                     break
@@ -688,6 +696,8 @@ class Multi(Miniscript):
     ARGCLS = (Number, Key)
     TYPE = "B"
     PROPS = "ndu"
+    # Bitcoin Core's MAX_PUBKEYS_PER_MULTISIG
+    MAX_KEYS = 20
     _expected_taproot = False
 
     def __init__(self, *args, **kwargs):
@@ -731,6 +741,8 @@ class Sortedmulti(Multi):
 class MultiA(Multi):
     # <key1> CHECKSIG <key2> CHECKSIGADD ... <keyN> CHECKSIGNADD <k> NUMEQUAL
     NAME = "multi_a"
+    # Bitcoin Core's MAX_PUBKEYS_PER_MULTI_A
+    MAX_KEYS = 999
     _expected_taproot = True
 
     def inner_compile(self):
