@@ -11,6 +11,7 @@ from embit.base import EmbitError
 from embit.descriptor import Descriptor
 from embit.descriptor.errors import DescriptorError
 from embit.descriptor.miniscript import MAX_MINISCRIPT_DEPTH
+from embit.descriptor.taptree import MAX_TAPTREE_DEPTH
 from embit.psbt import CompressMode, InputScope, OutputScope, PSBT, PSBTError
 from embit.psbtview import GlobalTransactionView, PSBTView
 from embit.liquid.psetview import GlobalLTransactionView, PSETView
@@ -240,6 +241,28 @@ class ParsingTest(TestCase):
             self.assertEqual(len(desc.miniscript), len(desc.miniscript.compile()))
             self.assertEqual(desc.keys, [])
             desc.script_pubkey()
+
+    def test_taptree_depth_is_bounded(self):
+        # BIP341 allows leaves 128 levels deep. Deeper trees parsed, and
+        # 10000 levels raised RecursionError.
+        leaf = "pk(%s)" % hexlify(XONLY).decode()
+        depths = (MAX_TAPTREE_DEPTH, MAX_TAPTREE_DEPTH + 1, 10000)
+        if MICROPYTHON:
+            # its stack holds about 50 levels (16 with a 32 KB stack), and
+            # 10000 levels don't fit its heap
+            depths = (16, MAX_TAPTREE_DEPTH + 1, 1000)
+        for depth in depths:
+            tree = ("{%s," % leaf) * depth + leaf + "}" * depth
+            desc = "tr(%s,%s)" % (hexlify(XONLY).decode(), tree)
+            if depth <= MAX_TAPTREE_DEPTH:
+                parsed = Descriptor.from_string(desc)
+                self.assertEqual(str(parsed), desc)
+                self.assertEqual(len(parsed.taptree.tweak()), 32)
+                continue
+            start = clock()
+            with self.assertRaises(DescriptorError):
+                Descriptor.from_string(desc)
+            self.assertTrue(clock() - start < 1)
 
     def test_witness(self):
         for items in ([], [b""], [b"", b"abc", b""]):

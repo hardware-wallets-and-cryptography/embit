@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wrappers, `embit.descriptor.miniscript`) raises `MiniscriptError` while
   parsing. Deep nesting raised `RecursionError` (at about 1000 levels on
   CPython and below 20 on MicroPython 1.12 with a 32 KB stack).
+- Taproot trees in `tr()` descriptors deeper than BIP341's 128 levels
+  (`MAX_TAPTREE_DEPTH`, `embit.descriptor.taptree`) raise `MiniscriptError`.
+  They were accepted, and very deep ones raised `RecursionError`.
 - `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
   of `RuntimeError` on truncated input, and reject integers that are not in
   their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's
