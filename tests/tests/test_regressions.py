@@ -379,3 +379,25 @@ class RegressionTest(TestCase):
         self.assertEqual(parse_path("m/007h/0/"), [HARDENED_INDEX + 7, 0])
         desc = Descriptor.from_string("wpkh([deadbeef/007h]%s/01/*)" % XPUB)
         self.assertEqual(str(desc), "wpkh([deadbeef/7h]%s/1/*)" % XPUB)
+
+    def test_segwit_keys_are_compressed(self):
+        """wpkh(), wsh() and tr() took uncompressed keys, which BIP382 and
+        BIP386 reject: spending such a P2WPKH or P2WSH output is non-standard."""
+        secret = b"\x11" * 32
+        wif = ec.PrivateKey(secret, compressed=False).wif()
+        loose = hexlify(ec.PrivateKey(secret, compressed=False).sec()).decode()
+        tight = hexlify(ec.PrivateKey(secret).sec()).decode()
+        for k in (loose, wif):
+            for desc in (
+                "wpkh(%s)" % k,
+                "sh(wpkh(%s))" % k,
+                "wsh(pk(%s))" % k,
+                "sh(wsh(multi(1,%s,%s)))" % (tight, k),
+                "tr(%s)" % k,
+                "tr(%s,multi_a(1,%s))" % (tight[2:], k),
+            ):
+                with self.assertRaises(DescriptorError):
+                    Descriptor.from_string(desc)
+            # legacy scripts keep taking them
+            for desc in ("pkh(%s)" % k, "sh(multi(1,%s,%s))" % (tight, k)):
+                self.assertTrue(Descriptor.from_string(desc).address())
