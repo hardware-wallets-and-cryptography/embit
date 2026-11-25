@@ -224,14 +224,16 @@ class TaprootTest(TestCase):
         """Test we can sign with internal key"""
         for b64psbt, sigs in zip(TAP_PSBTS, TAP_SIGS):
             psbt = PSBT.from_string(b64psbt)
-            psbt.sign_with(KEY_A)
+            # These vectors test Schnorr signing, not fee approval. Their witness-only
+            # UTXOs are unauthenticated, so skip UTXO verification.
+            psbt.sign_with(KEY_A, verify_utxos=False)
             self.assertEqual(psbt.inputs[0].final_scriptwitness.items[0], sigs[0])
 
     def test_sign_taptree(self):
         """Test we can sign with internal key"""
         psbt = PSBT.from_string(TAPTREE_PSBT)
         for key in TAPTREE_KEYS:
-            psbt.sign_with(key)
+            psbt.sign_with(key, verify_utxos=False)
         # check internal key signature
         self.assertEqual(psbt.inputs[0].final_scriptwitness.items[0], TAPTREE_SIGS[0])
         # check taptree signatures
@@ -251,7 +253,7 @@ class TaprootTest(TestCase):
         psbtv = PSBTView.view(b)
         # sign into signature stream
         sigs_stream = BytesIO()
-        psbt.sign_with(KEY_A)
+        psbt.sign_with(KEY_A, verify_utxos=False)
         psbtv.sign_with(KEY_A, sigs_stream)
         sigs_stream.seek(0, 0)
         # serialize psbtview into bytestream and parse back into psbt - for convenient

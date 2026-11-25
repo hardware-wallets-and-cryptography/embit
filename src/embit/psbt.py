@@ -16,6 +16,11 @@ class PSBTError(EmbitError):
     pass
 
 
+def _validate_verify_utxos(value: object) -> None:
+    if not isinstance(value, bool):
+        raise PSBTError("verify_utxos must be a boolean")
+
+
 class _BoundedReader:
     """Sequential PSBT value reader; never reads outside the declared value."""
 
@@ -791,7 +796,14 @@ class PSBT(EmbitBase):
             or self.inputs[i].non_witness_utxo.vout[self.inputs[i].vout]
         )
 
-    def fee(self):
+    def fee(self, verify_utxos: bool = True):
+        """Calculate the fee after verifying every input's previous transaction.
+
+        verify_utxos=False is an unchecked compatibility path, not fee approval.
+        """
+        _validate_verify_utxos(verify_utxos)
+        if verify_utxos:
+            self.verify()
         fee = sum([self.utxo(i).value for i in range(len(self.inputs))])
         fee -= sum([out.value for out in self.tx.vout])
         return fee
@@ -987,10 +999,22 @@ class PSBT(EmbitBase):
         input_index: int,
         inp=None,
         sighash=SIGHASH.DEFAULT,
+        verify_utxos: bool = True,
     ) -> int:
-        """Sign taproot input with key. Signs with internal or leaf key."""
+        """Sign a taproot input after verifying all previous transactions."""
+        _validate_verify_utxos(verify_utxos)
         # get input ourselves if not provided
         inp = inp or self.inputs[input_index]
+        if verify_utxos:
+            self.verify()
+            if inp is not self.inputs[input_index]:
+                inp.verify()
+                original = self.inputs[input_index]
+                if (
+                    inp.vin.serialize() != original.vin.serialize()
+                    or inp.utxo.serialize() != original.utxo.serialize()
+                ):
+                    raise PSBTError("Input scope does not match transaction")
         if not inp.is_taproot:
             return 0
         # check if key is internal key
@@ -1036,7 +1060,9 @@ class PSBT(EmbitBase):
             counter += 1
         return counter
 
-    def sign_with(self, root, sighash=SIGHASH.DEFAULT) -> int:
+    def sign_with(
+        self, root, sighash=SIGHASH.DEFAULT, verify_utxos: bool = True
+    ) -> int:
         """
         Signs psbt with root key (HDKey or similar).
         Returns number of signatures added to PSBT.
@@ -1044,13 +1070,18 @@ class PSBT(EmbitBase):
         for segwit and legacy it's replaced to SIGHASH.ALL
         so if PSBT is asking to sign with a different sighash this function won't sign.
         If you want to sign with sighashes provided in the PSBT - set sighash=None.
+        All input UTXOs are verified before signing. verify_utxos=False explicitly
+        permits unchecked metadata and must not be used for offline fee approval.
         """
+        _validate_verify_utxos(verify_utxos)
+        if verify_utxos:
+            self.verify()
         counter = 0  # sigs counter
         # check if it's a descriptor, and sign with all private keys in this descriptor
         if hasattr(root, "keys"):
             for k in root.keys:
                 if hasattr(k, "is_private") and k.is_private:
-                    counter += self.sign_with(k, sighash)
+                    counter += self.sign_with(k, sighash, verify_utxos=False)
             return counter
 
         # if WIF - fingerprint is None
@@ -1144,6 +1175,7 @@ class PSBT(EmbitBase):
                     i,
                     inp,
                     sighash=inp_sighash,
+                    verify_utxos=False,
                 )
                 # sign with all derived keys
                 for prv, pub in derived_keypairs:
@@ -1152,6 +1184,7 @@ class PSBT(EmbitBase):
                         i,
                         inp,
                         sighash=inp_sighash,
+                        verify_utxos=False,
                     )
                 continue
 
