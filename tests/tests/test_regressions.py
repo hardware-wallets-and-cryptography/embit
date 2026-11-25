@@ -286,3 +286,33 @@ class RegressionTest(TestCase):
             s = template % (fn, keys(limit + 1))
             with self.assertRaises(DescriptorError):
                 Descriptor.from_string(s)
+
+    def test_taproot_leaves_are_type_checked(self):
+        """Taproot leaves skipped the miniscript type checks that wsh() runs, so
+        unsatisfiable or invalid leaves parsed into unspendable outputs, and
+        multi_a(1) raised IndexError when the output script was computed."""
+        k1 = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        k2 = "c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+        for leaf in (
+            "multi_a(2,%s)" % k1,
+            "multi_a(0,%s)" % k1,
+            "multi_a(1)",
+            "sortedmulti_a(1)",
+            "and_v(pk(%s),pk(%s))" % (k1, k2),
+            "or_b(pk(%s),pk(%s))" % (k1, k2),
+            "thresh(3,pk(%s),s:pk(%s))" % (k1, k2),
+            "v:pk(%s)" % k1,
+        ):
+            for tree in (leaf, "{pk(%s),%s}" % (k2, leaf)):
+                with self.assertRaises(DescriptorError):
+                    Descriptor.from_string("tr(%s,%s)" % (k1, tree))
+        # d: is unit-producing only in tapscript, so this leaf is valid there
+        leaf = "thresh(2,pk(%s),s:pk(%s),sdv:older(144))" % (k1, k2)
+        desc = Descriptor.from_string(
+            "tr(%s,{%s,multi_a(1,%s,%s)})" % (k1, leaf, k1, k2)
+        )
+        self.assertEqual(len(desc.script_pubkey().data), 34)
+        with self.assertRaises(DescriptorError):
+            Descriptor.from_string(
+                "wsh(%s)" % leaf.replace(k1, "02" + k1).replace(k2, "02" + k2)
+            )

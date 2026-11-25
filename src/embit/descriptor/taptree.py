@@ -10,6 +10,11 @@ MAX_TAPTREE_DEPTH = 128
 
 class TapLeaf(DescriptorBase):
     def __init__(self, miniscript=None, version=0xC0):
+        if miniscript is not None:
+            # the same checks Descriptor runs on wsh() miniscript
+            miniscript.verify()
+            if miniscript.type != "B":
+                raise MiniscriptError("Taproot leaf miniscript should be 'B'")
         self.miniscript = miniscript
         self.version = version
 
