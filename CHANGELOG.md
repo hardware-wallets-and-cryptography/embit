@@ -104,6 +104,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `PSBT_GLOBAL_OUTPUT_COUNT`) above `compact.MAX_SIZE` raise `PSBTError` in
   `PSBT.parse()` and `PSBTView.view()`. `PSBTView.fee()` and `verify()` raised
   `OverflowError` for counts of 2^63 and more.
+- PSBTv2 and PSET inputs raise `PSBTError` in `PSBT.parse()` and
+  `PSBTView.input()` unless `PSBT_IN_REQUIRED_TIME_LOCKTIME` is a 4-byte
+  timestamp of at least 500000000 and `PSBT_IN_REQUIRED_HEIGHT_LOCKTIME` a
+  4-byte block height from 1 to 499999999, as BIP370 and Bitcoin Core require.
+  Any value was kept as an unknown field before.
 
 ### Fixed
 

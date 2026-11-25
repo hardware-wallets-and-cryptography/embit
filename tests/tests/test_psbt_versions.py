@@ -339,6 +339,46 @@ class PSBTVersionTest(TestCase):
                     InputScope.read_from(BytesIO(data + b"\x00"), version=2)
                 self.assertEqual(str(error.exception), expected)
 
+    def v2_with_input_field(self, key, value):
+        """A PSBTv2 whose only input scope also holds key: value."""
+        psbt = PSBT(unsigned_tx())
+        psbt.version = 2
+        raw = psbt.serialize()
+        outputs = key_value(b"\x03", (1000).to_bytes(8, "little"))
+        outputs += key_value(b"\x04", b"\x51") + b"\x00"
+        self.assertTrue(raw.endswith(b"\x00" + outputs))
+        end = len(raw) - len(outputs) - 1
+        return raw[:end] + key_value(key, value) + raw[end:]
+
+    def test_v2_required_locktimes_are_in_range(self):
+        """BIP370: a 4-byte time of at least 500000000, or a height below it
+        and above 0. Any value used to be accepted as an unknown field."""
+        time, height = b"\x11", b"\x12"
+        for key, locktime in (
+            (time, 500000000),
+            (time, 0xFFFFFFFF),
+            (height, 1),
+            (height, 499999999),
+        ):
+            raw = self.v2_with_input_field(key, locktime.to_bytes(4, "little"))
+            self.assertEqual(PSBT.parse(raw).serialize(), raw)
+            PSBTView.view(BytesIO(raw)).input(0)
+        for key, value in (
+            (time, (499999999).to_bytes(4, "little")),
+            (time, bytes(4)),
+            (height, bytes(4)),
+            (height, (500000000).to_bytes(4, "little")),
+            (height, b"\xff" * 4),
+            (time, (500000000).to_bytes(5, "little")),
+            (height, b"\x01\x00\x00"),
+        ):
+            raw = self.v2_with_input_field(key, value)
+            with self.assertRaises(PSBTError):
+                PSBT.parse(raw)
+            view = PSBTView.view(BytesIO(raw))
+            with self.assertRaises(PSBTError):
+                view.input(0)
+
     def test_view_requires_v2_previous_outpoint(self):
         tx = unsigned_tx()
         for missing in (b"\x0e", b"\x0f"):
