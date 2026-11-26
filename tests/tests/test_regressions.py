@@ -10,7 +10,7 @@ from binascii import hexlify
 from io import BytesIO
 from unittest import TestCase
 
-from embit import base58, ec
+from embit import base58, bech32, ec
 from embit.base import EmbitBase, EmbitError
 from embit.bip32 import HARDENED_INDEX, HDError, HDKey, parse_path
 from embit.descriptor import Descriptor
@@ -128,6 +128,22 @@ class RegressionTest(TestCase):
             # mixed case stays invalid
             with self.assertRaises(EmbitError):
                 address_to_scriptpubkey(addr[:3].lower() + addr[3:])
+
+    def test_bech32_address_network(self):
+        """A bech32 address whose human-readable part belongs to no known
+        network, like BIP173's and BIP350's tc1 vectors, returned a script."""
+        for ver, prog, prefix in (
+            (0, bytes(range(20)), "0014"),
+            (1, bytes(range(32)), "5120"),
+        ):
+            script = prefix + hexlify(prog).decode()
+            for hrp in ("bc", "tb", "bcrt"):
+                sc = address_to_scriptpubkey(bech32.encode(hrp, ver, prog))
+                self.assertEqual(hexlify(sc.data).decode(), script)
+            # BIP173's invalid example, Litecoin and Liquid
+            for hrp in ("tc", "ltc", "ex"):
+                with self.assertRaises(EmbitError):
+                    address_to_scriptpubkey(bech32.encode(hrp, ver, prog))
 
     def test_slip39_share_length(self):
         """Shares with a valid checksum but too few words raised IndexError,
