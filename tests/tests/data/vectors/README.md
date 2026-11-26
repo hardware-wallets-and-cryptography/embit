@@ -29,3 +29,14 @@ which the MicroPython runner imports, does not import them.
 | File | SHA-256 | Used by |
 |---|---|---|
 | `tx_valid.json` | `0abeb1a6e4b942e4e43ef8d49b7356c1f6204bcb14163f24153f4d0ec5418011` | `test_vectors_transaction.py` |
+
+## python-shamir-mnemonic
+
+<https://github.com/trezor/python-shamir-mnemonic>, the SLIP-0039 reference
+implementation, at commit `4c63da0a50696e58b48f300737c4b540928d134c`. Each URL
+is
+`https://raw.githubusercontent.com/trezor/python-shamir-mnemonic/4c63da0a50696e58b48f300737c4b540928d134c/<file>`.
+
+| File | SHA-256 | Used by |
+|---|---|---|
+| `vectors.json` | `13ebecebdd869dd2bc2cdf69e7ce3a158cf106cac76c39d17682b1c6cdabbdc4` | `test_vectors_slip39.py` |
