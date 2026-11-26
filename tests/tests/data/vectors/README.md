@@ -16,9 +16,12 @@ which the MicroPython runner imports, does not import them.
 | File | SHA-256 | Used by |
 |---|---|---|
 | `bip-0173.mediawiki` | `b19eab06b264bbd15ad7f7d640fa34de8f4a8809fba8a6ecc3e165545b27a543` | `test_vectors_bech32.py` |
+| `bip-0174.mediawiki` | `1c73b0d4afe3bf1805656968010261964a3657bf116aa371201dec6d0999047f` | `test_vectors_psbt.py` |
 | `bip-0340/test-vectors.csv` | `34c9d1d9c3a88d524bc80778540dc43f8306ec249a7485293063c376db851c2d` | `test_vectors_schnorr.py` |
 | `bip-0341/wallet-test-vectors.json` | `403e19fb81dd1f31e745699216308f61fb403774b2aafa87b631b8f7c042d37f` | `test_vectors_taproot.py` |
 | `bip-0350.mediawiki` | `63634b06aa8bae88b31929674736e74964c4598684269ac2b0b140c43a7a0dec` | `test_vectors_bech32.py` |
+| `bip-0370.mediawiki` | `b2b6e9099592fa04179383f9a1fd8b201fbeef4470f4c3f1c050d25589979c57` | `test_vectors_psbt.py` |
+| `bip-0371.mediawiki` | `c2e8143a3c9aee0ee38d863cf40947ddf8ee67b4f40a748fb6925ccc5ad4b791` | `test_vectors_psbt.py` |
 
 ## bitcoin-core
 
