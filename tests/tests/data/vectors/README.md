@@ -53,3 +53,14 @@ is
 | File | SHA-256 | Used by |
 |---|---|---|
 | `vectors.json` | `13ebecebdd869dd2bc2cdf69e7ce3a158cf106cac76c39d17682b1c6cdabbdc4` | `test_vectors_slip39.py` |
+
+## Not stored: already copied into the tests
+
+These upstream vectors are already in tests that MicroPython runs too, so
+their files are not stored here. Each was checked against the upstream file
+below.
+
+| Upstream file | SHA-256 | Vectors | In |
+|---|---|---|---|
+| `bitcoin-bips` `bip-0032.mediawiki` at the commit above | `e5e00a8289db2f681052cf24a745320afc225e66b25d1e489a7c884d2fc7f11f` | Test vectors 1 to 5: the 4 seeds, the 34 extended keys of vectors 1 to 4 and the 16 invalid keys of vector 5 | `test_bip32.py`: `SEEDS`, `DERIVE_VECTORS`, `FROM_BASE58_ERROR_VECTORS` |
+| `trezor/python-mnemonic` `vectors.json` at commit `b57a5ad77a981e743f4167ab2f7927a55c1e82a8` | `fa3b937b7cff9c9b8ecd3aa011faeb8d6dd67993174b72326e83f4de8fdb30f8` | The 24 English vectors: entropy, mnemonic, seed with the passphrase `TREZOR` and xprv | `test_bip39.py`: `VECTORS` |
