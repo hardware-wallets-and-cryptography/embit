@@ -5,6 +5,7 @@ from .errors import DescriptorError
 from .base import DescriptorBase
 from .miniscript import Miniscript, Multi, Sortedmulti
 from .arguments import Key
+from .checksum import check_checksum
 from .taptree import TapTree
 
 # Largest scripts Bitcoin Core accepts in descriptors: a P2SH redeem script is
@@ -330,10 +331,10 @@ class Descriptor(DescriptorBase):
 
     @classmethod
     def from_string(cls, desc):
-        s = BytesIO(desc.encode())
+        s = BytesIO(check_checksum(desc).encode())
         res = cls.read_from(s)
         left = s.read()
-        if len(left) > 0 and not left.startswith(b"#"):
+        if len(left) > 0:
             raise DescriptorError("Unexpected characters after descriptor: %r" % left)
         return res
 

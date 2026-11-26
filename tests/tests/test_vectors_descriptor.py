@@ -10,9 +10,6 @@ form is rejected.
 
 A valid vector that embit rejects is skipped only for one of the reasons in
 REJECTED, and an invalid one that it accepts only for an uppercase H.
-
-BIP380's checksum vectors use raw(), which embit doesn't parse: only the
-valid checksum is checked, by computing it.
 """
 
 import os
@@ -22,7 +19,8 @@ from unittest import TestCase
 from embit.base import EmbitError
 from embit.descriptor import Descriptor
 from embit.descriptor.arguments import Key
-from embit.descriptor.checksum import checksum
+from embit.descriptor.checksum import check_checksum
+from embit.descriptor.errors import DescriptorError
 
 VECTORS = os.path.join(os.path.dirname(__file__), "data", "vectors", "bitcoin-bips")
 BIPS = ("380", "381", "382", "383", "384", "385", "386", "387", "389", "390")
@@ -153,6 +151,13 @@ class DescriptorVectorsTest(TestCase):
                 self.skipTest("embit accepts H as a hardened indicator")
 
     def test_checksums(self):
-        valid = [d for p, d, _ in vectors("checksum") if p["label"] == "Valid checksum"]
-        payload, expected = valid[0].split("#")
-        self.assertEqual(checksum(payload), expected)
+        """BIP380's checksum vectors use raw(), which embit doesn't parse, so
+        they go through check_checksum(), which Descriptor.from_string()
+        calls."""
+        for params, desc, _ in vectors("checksum"):
+            with self.subTest(**params):
+                if params["label"] in ("Valid checksum", "No checksum"):
+                    self.assertEqual(check_checksum(desc), desc.split("#")[0])
+                else:
+                    with self.assertRaises(DescriptorError):
+                        check_checksum(desc)

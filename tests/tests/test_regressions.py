@@ -15,6 +15,7 @@ from embit.base import EmbitBase, EmbitError
 from embit.bip32 import HARDENED_INDEX, HDError, HDKey, parse_path
 from embit.descriptor import Descriptor
 from embit.descriptor.arguments import AllowedDerivation
+from embit.descriptor.checksum import add_checksum, checksum
 from embit.descriptor.errors import DescriptorError
 from embit.psbt import PSBT, InputScope, OutputScope
 from embit.script import Witness
@@ -447,3 +448,24 @@ class RegressionTest(TestCase):
             self.assertEqual(len(desc.witness_script().data), 3589)
             with self.assertRaises(DescriptorError):
                 Descriptor.from_string(template % thresh(98))
+
+    def test_descriptor_checksum(self):
+        """BIP380: whatever followed '#' was ignored, so a descriptor changed
+        after its checksum was computed still parsed."""
+        desc = "wpkh(%s/0/*)" % XPUB
+        good = add_checksum(desc)
+        for s in (desc, good):
+            self.assertEqual(str(Descriptor.from_string(s)), desc)
+        payload, check = good.split("#")
+        changed = payload.replace("/0/*", "/1/*")
+        for bad in (
+            changed + "#" + check,
+            payload + "#" + checksum(changed),
+            payload + "#" + check.upper(),
+            payload + "#" + check[:7],
+            payload + "#" + check + "q",
+            payload + "#",
+            good + "#" + check,
+        ):
+            with self.assertRaises(DescriptorError):
+                Descriptor.from_string(bad)
