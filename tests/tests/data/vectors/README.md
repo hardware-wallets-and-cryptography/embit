@@ -15,6 +15,7 @@ which the MicroPython runner imports, does not import them.
 
 | File | SHA-256 | Used by |
 |---|---|---|
+| `bip-0340/test-vectors.csv` | `34c9d1d9c3a88d524bc80778540dc43f8306ec249a7485293063c376db851c2d` | `test_vectors_schnorr.py` |
 | `bip-0341/wallet-test-vectors.json` | `403e19fb81dd1f31e745699216308f61fb403774b2aafa87b631b8f7c042d37f` | `test_vectors_taproot.py` |
 
 ## bitcoin-core
