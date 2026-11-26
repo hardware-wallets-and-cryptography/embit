@@ -22,6 +22,16 @@ which the MicroPython runner imports, does not import them.
 | `bip-0350.mediawiki` | `63634b06aa8bae88b31929674736e74964c4598684269ac2b0b140c43a7a0dec` | `test_vectors_bech32.py` |
 | `bip-0370.mediawiki` | `b2b6e9099592fa04179383f9a1fd8b201fbeef4470f4c3f1c050d25589979c57` | `test_vectors_psbt.py` |
 | `bip-0371.mediawiki` | `c2e8143a3c9aee0ee38d863cf40947ddf8ee67b4f40a748fb6925ccc5ad4b791` | `test_vectors_psbt.py` |
+| `bip-0380.mediawiki` | `2abd2564a5a7f1905bc45d44255c39bdbae0cb1e7ad1c8b93a6e6c654eac0d2c` | `test_vectors_descriptor.py` |
+| `bip-0381.mediawiki` | `f0f6060332f82454f61015815c824eea4b7b6684ce4892ef42d23e4e782fa817` | `test_vectors_descriptor.py` |
+| `bip-0382.mediawiki` | `6cd2574998ca0d2141d1c487e70da2dfab47abd6a2dfcc3680af2c241f01fe9d` | `test_vectors_descriptor.py` |
+| `bip-0383.mediawiki` | `c46f75e5869386c1852dd187725293822b9e3b761342a966fbcf99adaa112aa2` | `test_vectors_descriptor.py` |
+| `bip-0384.mediawiki` | `9d6b32a619e021f50f4b1a07ed8f9d08cfea599c8f484e6b1360ada9aae8541c` | `test_vectors_descriptor.py` |
+| `bip-0385.mediawiki` | `8c4963492f1d5b492808e5ece8be75f7f66def37f35d091074fdbfa98a6ddd08` | `test_vectors_descriptor.py` |
+| `bip-0386.mediawiki` | `770121b4b33a50bfadfebcd94931dd0ad04159b9fbc1d3b3c3ae17fc0cc16de8` | `test_vectors_descriptor.py` |
+| `bip-0387.mediawiki` | `92a1a95be774be27f3f373e15dcd8bf291f542cd62535dd1ccbd95bd1022464e` | `test_vectors_descriptor.py` |
+| `bip-0389.mediawiki` | `dfe2d4673bb008565bbb5bcd01438de1c568ba0f46b1dd3bf09ee5df3bd29284` | `test_vectors_descriptor.py` |
+| `bip-0390.mediawiki` | `9ec36e702689e8c910cc0d06d2950f32b6a6c66725af096a0731de465e3049af` | `test_vectors_descriptor.py` |
 
 ## bitcoin-core
 
