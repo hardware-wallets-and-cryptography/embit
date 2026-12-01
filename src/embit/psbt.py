@@ -154,6 +154,28 @@ def _check_taproot_sig(value: bytes):
         raise PSBTError("Invalid taproot signature length")
 
 
+def _check_partial_sig(sig: bytes):
+    """BIP174: a DER signature and its sighash type, checked as Bitcoin Core's
+    CheckSignatureEncoding() with DERSIG and STRICTENC: BIP66 strict DER and a
+    defined sighash type. High S values are allowed, as in Core."""
+    n = len(sig)
+    # 30 <len> 02 <len R> <R> 02 <len S> <S> <sighash>
+    valid = 9 <= n <= 73 and sig[0] == 0x30 and sig[1] == n - 3
+    if valid:
+        len_r = sig[3]
+        valid = 5 + len_r < n and len_r + sig[5 + len_r] + 7 == n
+    if valid:
+        for start, length in ((4, len_r), (6 + len_r, sig[5 + len_r])):
+            # a positive integer in its shortest encoding
+            if sig[start - 2] != 0x02 or length == 0 or sig[start] & 0x80:
+                valid = False
+            elif length > 1 and sig[start] == 0 and not sig[start + 1] & 0x80:
+                valid = False
+    # SIGHASH_ALL, NONE or SINGLE, with or without ANYONECANPAY
+    if not valid or (sig[-1] & 0x7F) not in (1, 2, 3):
+        raise PSBTError("Invalid partial signature encoding")
+
+
 def _read_tap_derivation(value: bytes):
     """Parses a Taproot BIP32 derivation value: (leaf hashes, DerivationPath)."""
     stream = BytesIO(value)
@@ -501,6 +523,7 @@ class InputScope(PSBTScope):
             if pub in self.partial_sigs:
                 raise PSBTError("Duplicated partial sig")
             else:
+                _check_partial_sig(v)
                 self.partial_sigs[pub] = v
         # hash type
         elif k[0] == 0x03:

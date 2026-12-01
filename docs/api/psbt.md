@@ -54,10 +54,11 @@ its value must end with a leaf version. `PSBT_IN_TAP_INTERNAL_KEY`,
 data, and the Merkle root is 32 bytes. Otherwise parsing raises `PSBTError`.
 
 As BIP174 requires, a key may appear only once in each input and output map; a
-duplicate raises `PSBTError`. Compressed parsing doesn't check the fields it
-drops (partial signatures and final scripts) for duplicates. BIP32 derivations,
-global xpubs included, hold a 4-byte fingerprint and 4 bytes per index; other
-lengths raise `PSBTError`.
+duplicate raises `PSBTError`. BIP32 derivations, global xpubs included, hold a
+4-byte fingerprint and 4 bytes per index, and partial signatures are BIP66
+strict DER signatures followed by a defined sighash type (high S values are
+allowed, as in Bitcoin Core); other values raise `PSBTError`. Compressed
+parsing drops partial signatures and final scripts without checking them.
 
 `InputScope.signing_script` checks redeem/witness-script commitments. These
 checks prevent substituting a script inconsistent with the supplied UTXO, but

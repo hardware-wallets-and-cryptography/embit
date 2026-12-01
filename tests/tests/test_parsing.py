@@ -342,6 +342,33 @@ class ParsingTest(TestCase):
             with self.assertRaises(PSBTError):
                 PSBT.parse(raw)
 
+    def test_psbt_partial_signatures_are_der(self):
+        # BIP174: a partial signature is a DER signature and its sighash type,
+        # and Bitcoin Core accepts only BIP66 strict DER with a defined type.
+        # Any value was accepted.
+        key = b"\x02\x02" + XONLY
+        r = b"\x02\x01\x01"
+        der = b"\x30\x06" + r + r
+        # high S values parse, as in Core: only verification needs low S
+        high_s = b"\x30\x26" + r + b"\x02\x21\x00\x80" + bytes(31)
+        for sig in (der + b"\x01", der + b"\x83", high_s + b"\x01"):
+            scope = InputScope.read_from(BytesIO(key_value(key, sig) + b"\x00"))
+            self.assertEqual(list(scope.partial_sigs.values()), [sig])
+        for sig in (
+            b"",
+            b"\x01",
+            der,
+            der + b"\x00",
+            der + b"\x04",
+            der + b"\x84",
+            b"\x30\x07\x02\x02\x00\x01" + r + b"\x01",
+            b"\x30\x06\x02\x01\x80" + r + b"\x01",
+            der + b"\x01\x01",
+            b"\x31" + der[1:] + b"\x01",
+        ):
+            with self.assertRaises(PSBTError):
+                InputScope.read_from(BytesIO(key_value(key, sig) + b"\x00"))
+
     def test_miniscript_nesting_is_bounded(self):
         # Every level recursed while parsing, verifying and compiling: depth
         # 1000 raised RecursionError, and far less overflows MicroPython.
