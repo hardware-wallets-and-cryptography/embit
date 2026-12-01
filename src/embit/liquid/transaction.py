@@ -283,10 +283,16 @@ class LTransaction(Transaction):
             h.update(vout.serialize())
         h.update(_read_exact(stream, 4))
         if has_witness:
+            empty = True
             for i in range(num_vin):
-                TxInWitness.read_from(stream)
+                if not TxInWitness.read_from(stream).is_empty:
+                    empty = False
             for i in range(num_vout):
-                TxOutWitness.read_from(stream)
+                if not TxOutWitness.read_from(stream).is_empty:
+                    empty = False
+            # the witness flag must come with a witness, as in Elements
+            if empty:
+                raise LTransactionError("Superfluous witness record")
         return res, hashlib.sha256(h.digest()).digest()
 
     @classmethod
@@ -309,7 +315,11 @@ class LTransaction(Transaction):
             # surj proofs
             for out in vout:
                 out.witness = TxOutWitness.read_from(stream)
-        return cls(version=ver, vin=vin, vout=vout, locktime=locktime)
+        tx = cls(version=ver, vin=vin, vout=vout, locktime=locktime)
+        # the witness flag must come with a witness, as in Elements
+        if has_witness and not tx.has_witness:
+            raise LTransactionError("Superfluous witness record")
+        return tx
 
     def hash_issuances(self):
         h = hashlib.sha256()

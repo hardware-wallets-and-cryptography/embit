@@ -24,6 +24,7 @@ from embit.liquid.transaction import (
     LTransactionOutput,
     Proof,
     RangeProof,
+    TxInWitness,
     TxOutWitness,
 )
 from embit.script import Script, Witness, address_to_scriptpubkey
@@ -578,6 +579,39 @@ class ParsingTest(TestCase):
             with self.assertRaises(ValueError):
                 reader(BytesIO(raw[:-5]))
         self.assertEqual(Transaction.read_vout(BytesIO(raw), 0)[1], tx.hash())
+
+    def test_witness_flag_needs_a_witness(self):
+        # Bitcoin Core and Elements reject a witness serialization in which
+        # every witness is empty: "Superfluous witness record". It parsed, and
+        # serialized as other bytes, without the marker or flag.
+        tx = self.transaction()
+        tx.vin.append(TransactionInput(bytes(range(32)), 2))
+        legacy = tx.serialize()
+        segwit = legacy[:4] + b"\x00\x01" + legacy[4:-4] + b"\x00\x00" + legacy[-4:]
+        no_inputs = legacy[:4] + b"\x00\x01\x00\x00" + legacy[-4:]
+        for raw in (segwit, no_inputs):
+            with self.assertRaises(TransactionError):
+                Transaction.parse(raw)
+        with self.assertRaises(TransactionError):
+            Transaction.read_vout(BytesIO(segwit), 0)
+        # one witness stack, even of an empty item, is enough
+        tx.vin[1].witness = Witness([b""])
+        raw = tx.serialize()
+        self.assertEqual(Transaction.parse(raw).serialize(), raw)
+        self.assertEqual(Transaction.read_vout(BytesIO(raw), 0)[1], tx.hash())
+        ltx = LTransaction(
+            vin=[LTransactionInput(bytes(range(32)), 1, Script(b""))],
+            vout=[
+                LTransactionOutput(bytes([1]) + bytes(range(32)), 42, Script(b"\x51"))
+            ],
+        )
+        raw = ltx.serialize()
+        witnesses = TxInWitness().serialize() + TxOutWitness().serialize()
+        flagged = raw[:4] + b"\x01" + raw[5:] + witnesses
+        with self.assertRaises(TransactionError):
+            LTransaction.parse(flagged)
+        with self.assertRaises(TransactionError):
+            LTransaction.read_vout(BytesIO(flagged), 0)
 
     def test_existing_fixture(self):
         psbt = PSBT.from_string(PSBTS[0])

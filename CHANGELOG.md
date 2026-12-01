@@ -216,6 +216,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   truncated fixed-size fields and proofs, returning a transaction that does not
   serialize back to its input. They raise `TransactionError` now, also for a
   witness flag other than 0 or 1.
+- `Transaction.parse()`, `read_from()` and `read_vout()` accepted the witness
+  serialization (marker and flag) when every input's witness was empty or
+  there were no inputs, and Liquid `LTransaction` its witness flag when every
+  witness was empty, returning a transaction that serialized to other bytes,
+  without them. Both raise `TransactionError` now ("Superfluous witness
+  record"), as Bitcoin Core and Elements do, also for the previous
+  transactions in PSBTs and PSETs.
 - `slip39.ShareSet.recover()` raised `IndexError` for a share whose group
   index is not below the group count. The group index is the share's x
   coordinate, which the SLIP-0039 reference implementation accepts.

@@ -144,8 +144,13 @@ class Transaction(EmbitBase):
                 res = vout
             h.update(vout.serialize())
         if is_segwit:
+            has_witness = False
             for i in range(num_vin):
-                Witness.read_from(stream)
+                if Witness.read_from(stream).items:
+                    has_witness = True
+            # the witness serialization must carry a witness, as in Bitcoin Core
+            if not has_witness:
+                raise TransactionError("Superfluous witness record")
         h.update(_read_exact(stream, 4))
         return res, hashlib.sha256(h.digest()).digest()
 
@@ -170,6 +175,9 @@ class Transaction(EmbitBase):
         if is_segwit:
             for inp in vin:
                 inp.witness = Witness.read_from(stream)
+            # the witness serialization must carry a witness, as in Bitcoin Core
+            if not any(inp.witness.items for inp in vin):
+                raise TransactionError("Superfluous witness record")
         locktime = int.from_bytes(_read_exact(stream, 4), "little")
         return cls(version=ver, vin=vin, vout=vout, locktime=locktime)
 
