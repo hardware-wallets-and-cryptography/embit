@@ -54,6 +54,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `embit.liquid.addresses.addr_decode()`.
 - `ec.Signature.parse()` and `read_from()` raise `ECError` for input shorter
   than two bytes, which raised `IndexError`.
+- On the pure-Python backend, `ec.PublicKey.parse()`, `read_from()` and
+  `from_xonly()`, and everything parsing public keys, raise `ECError` for a
+  key whose x or y coordinate is not below the field size p, as libsecp256k1
+  does and BIP340 requires. The coordinate was reduced mod p, so such a key
+  parsed as a different one: BIP340's key that "exceeds the field size"
+  parsed as the key with x = 1.
 - `HDKey.child()` and `derive()` raise `HDError` before deriving past depth
   255, which raised `ValueError` from the depth byte after the child key was
   computed, and for a negative index, which raised `OverflowError`.
