@@ -139,6 +139,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lacks the leaf version (BIP371, BIP341). Such fields were accepted. Malformed
   control blocks that used to fail later with another error, such as `ECError`,
   now raise `PSBTError`.
+- PSBT and PSET inputs raise `PSBTError` in `PSBT.parse()` and
+  `PSBTView.input()` for a `PSBT_IN_TAP_INTERNAL_KEY` or
+  `PSBT_IN_TAP_MERKLE_ROOT` key with key data and for a Merkle root that is
+  not 32 bytes, and outputs in `PSBT.parse()` and `PSBTView.output()` for a
+  `PSBT_OUT_TAP_INTERNAL_KEY` key with key data, as BIP371 and Bitcoin Core
+  require. Such fields were accepted.
 
 ### Fixed
 

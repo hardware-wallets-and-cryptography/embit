@@ -3,7 +3,14 @@ from embit.bip32 import HDKey
 from embit.networks import NETWORKS
 from embit.script import Script, p2tr, p2wpkh, address_to_scriptpubkey
 from embit.descriptor import Descriptor
-from embit.psbt import CompressMode, DerivationPath, InputScope, PSBT, PSBTError
+from embit.psbt import (
+    CompressMode,
+    DerivationPath,
+    InputScope,
+    OutputScope,
+    PSBT,
+    PSBTError,
+)
 from embit.psbtview import PSBTView
 from embit.ec import PrivateKey, SchnorrSig, PublicKey
 from embit.transaction import (
@@ -627,6 +634,29 @@ class TaprootTest(TestCase):
             else:
                 with self.assertRaises(PSBTError):
                     InputScope.read_from(BytesIO(data))
+
+    def test_taproot_internal_key_and_merkle_root_fields(self):
+        """BIP371's PSBT_IN_TAP_INTERNAL_KEY, PSBT_IN_TAP_MERKLE_ROOT and
+        PSBT_OUT_TAP_INTERNAL_KEY keys have no key data, and the Merkle root
+        is a 32-byte hash. Key data and roots of any size were accepted."""
+        xonly = unhexlify(
+            "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        )
+        for cls, key, value in (
+            (InputScope, b"\x17", xonly),
+            (InputScope, b"\x18", bytes(range(32))),
+            (OutputScope, b"\x05", xonly),
+        ):
+            scope = cls.read_from(BytesIO(key_value(key, value) + b"\x00"))
+            self.assertEqual(scope.serialize(), key_value(key, value) + b"\x00")
+            for extra in (b"\x00", xonly):
+                data = key_value(key + extra, value) + b"\x00"
+                with self.assertRaises(PSBTError):
+                    cls.read_from(BytesIO(data))
+        for size in (0, 31, 33, 64):
+            data = key_value(b"\x18", bytes(size)) + b"\x00"
+            with self.assertRaises(PSBTError):
+                InputScope.read_from(BytesIO(data))
 
     def test_single_sighash_needs_an_output(self):
         """BIP341 fails SIGHASH_SINGLE when no output has the input's index;
