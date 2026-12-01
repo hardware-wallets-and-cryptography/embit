@@ -108,6 +108,8 @@ Parsing:
 - `Transaction.read_from(stream)` - parses transaction from byte stream like file or `BytesIO` object, returns an instance of the `Transaction`
 - `Transaction.read_vout(stream, idx)` - a memory-efficient parsing of the transaction if you only need a particular `TransactionOutput`. `idx` is the index of the output you are interested in. Returns a tuple: instance of `TransactionOutput` that was found in the transaction at index `idx`, tx hash without witness (`32` bytes, reverse of the txid).
 
+A transaction in the witness serialization (marker `00` and flag `01`) must have at least one input with a non-empty witness, as in Bitcoin Core; otherwise parsing raises `TransactionError`.
+
 ## Attributes
 
 You can change them at any time.
