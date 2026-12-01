@@ -8,6 +8,7 @@ from unittest import TestCase
 
 from embit import base58, bech32, bip39, compact
 from embit.base import EmbitError
+from embit.bip32 import HDKey
 from embit.descriptor import Descriptor
 from embit.descriptor.descriptor import MAX_P2SH_SCRIPT_SIZE, MAX_P2WSH_SCRIPT_SIZE
 from embit.descriptor.errors import DescriptorError
@@ -310,6 +311,36 @@ class ParsingTest(TestCase):
             cls.read_from(BytesIO(field + b"\x00"), **kwargs)
             with self.assertRaises(PSBTError):
                 cls.read_from(BytesIO(field + field + b"\x00"), **kwargs)
+
+    def test_psbt_derivations_have_fingerprints(self):
+        # BIP174 and BIP371: a derivation is a 4-byte fingerprint and 4 bytes
+        # per index, as Bitcoin Core requires. Values of up to 3 bytes were
+        # read as a short or empty fingerprint.
+        sec = b"\x02" + XONLY
+        xpub = HDKey.from_seed(bytes(32)).to_public()
+        tx = key_value(b"\x00", self.transaction().serialize())
+        for size in range(10):
+            value = bytes(range(1, size + 1))
+            valid = size >= 4 and size % 4 == 0
+            for cls, key, data in (
+                (InputScope, b"\x06" + sec, value),
+                (OutputScope, b"\x02" + sec, value),
+                (InputScope, b"\x16" + XONLY, b"\x00" + value),
+                (OutputScope, b"\x07" + XONLY, b"\x00" + value),
+            ):
+                stream = BytesIO(key_value(key, data) + b"\x00")
+                if valid:
+                    cls.read_from(stream)
+                    continue
+                with self.assertRaises(PSBTError):
+                    cls.read_from(stream)
+            raw = b"psbt\xff" + tx + key_value(b"\x01" + xpub.serialize(), value)
+            raw += b"\x00" * 3
+            if valid:
+                self.assertEqual(PSBT.parse(raw).xpubs[xpub].fingerprint, value[:4])
+                continue
+            with self.assertRaises(PSBTError):
+                PSBT.parse(raw)
 
     def test_miniscript_nesting_is_bounded(self):
         # Every level recursed while parsing, verifying and compiling: depth

@@ -180,14 +180,17 @@ class DerivationPath(EmbitBase):
 
     @classmethod
     def read_from(cls, stream):
+        # BIP174: a 4-byte fingerprint and 4 bytes per index
         fingerprint = stream.read(4)
+        if len(fingerprint) != 4:
+            raise PSBTError("Invalid derivation path length")
         derivation = []
         while True:
             r = stream.read(4)
             if len(r) == 0:
                 break
             if len(r) < 4:
-                raise PSBTError("Invalid length")
+                raise PSBTError("Invalid derivation path length")
             derivation.append(int.from_bytes(r, "little"))
         return cls(fingerprint, derivation)
 

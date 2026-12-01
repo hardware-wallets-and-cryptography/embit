@@ -55,7 +55,9 @@ data, and the Merkle root is 32 bytes. Otherwise parsing raises `PSBTError`.
 
 As BIP174 requires, a key may appear only once in each input and output map; a
 duplicate raises `PSBTError`. Compressed parsing doesn't check the fields it
-drops (partial signatures and final scripts) for duplicates.
+drops (partial signatures and final scripts) for duplicates. BIP32 derivations,
+global xpubs included, hold a 4-byte fingerprint and 4 bytes per index; other
+lengths raise `PSBTError`.
 
 `InputScope.signing_script` checks redeem/witness-script commitments. These
 checks prevent substituting a script inconsistent with the supplied UTXO, but
