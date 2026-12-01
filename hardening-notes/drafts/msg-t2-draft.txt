@@ -1,0 +1,57 @@
+tests: add a deterministic fuzz harness for the parsers of untrusted input
+
+DRAFT (session 5): fill in the M3 line, recheck the numbers, and remove
+this paragraph before committing. Commit with the README paragraph in
+t2-readme-paragraph.md (insert it after the `pytest` block of README.md
+and stage README with only that hunk).
+
+tests/tests/test_fuzz.py mutates the test fixtures and the official
+test vectors with a seeded stdlib PRNG and runs each mutant through one
+of 23 parsers: PSBT.parse() and from_string(), PSBTView with every input
+and output, Transaction, TransactionInput, TransactionOutput, Script,
+Witness, compact.from_bytes(), HDKey.parse() and from_string(),
+ec.PublicKey, ec.Signature and ec.SchnorrSig, Descriptor.from_string(),
+address_to_scriptpubkey(), bech32.decode(), base58.decode_check(),
+bip39.mnemonic_to_bytes(), slip39.Share.parse(), PSET.parse(), PSETView
+and LTransaction. Byte targets get flips, deletions, insertions, splices,
+truncations and CompactSize edge values (fd, fe, ff prefixes, 2^64 - 1,
+non-canonical forms); string targets get descriptor grammar tokens,
+empty segments and long inputs; base58, bech32, address and SLIP-0039
+targets also get mutators that keep the checksum valid.
+
+Every result is checked against embit's error contract for untrusted
+input: parsing raises only EmbitError or ValueError; a value that parses
+is usable (Transaction, Script, Witness and HDKey serialize back to the
+same bytes, PSBT and PSET serialization is idempotent after one round
+trip, PSBTView agrees with PSBT, descriptors print and parse back and
+compute their script); no input takes more than a second. Failures are
+grouped by kind and innermost embit frame, with the shortest input.
+
+The seeds are the fixtures of the other test modules plus every stored
+vector set (tests/tests/data/vectors/): BIP174/370/371 PSBTs, Bitcoin
+Core's tx_valid.json, BIP341's transactions, scripts and addresses,
+BIP340's keys and signatures, BIP173/350 strings and addresses,
+BIP380-390 descriptors, SLIP-0039 shares and master keys, and BIP174's
+master key. They are loaded with the vector modules' own loaders.
+
+EMBIT_FUZZ_ITERS sets the mutants per target, 3000 by default (the CI
+run, M2), and EMBIT_FUZZ_SEED another deterministic run. The harness is
+CPython only and not imported by tests/tests/__init__.py.
+
+Since session 1 it found, each fixed with its own regression test:
+RuntimeError in compact (bd639f7), OverflowError in lengths (14de528),
+IndexError in bip32 (dbe282a), derivation paths (f26fc96) and
+ec.Signature (1206b87), RecursionError in miniscript (2d989e9),
+TypeError in PSBTView (192ed3b), SLIP-0039 share errors (5fbe1e8,
+4cd5537, ee66cd0), Liquid round trips (6b251d7, cd39430), public keys
+with a coordinate of p or more on the pure-Python backend (8e708f5,
+from BIP340's vectors as seeds) and witness serializations without a
+witness (0242374, from the long runs).
+
+Measured at <HEAD>: pytest tests/tests/test_fuzz.py, 23 passed in 14.4 s
+on Python 3.10, 11.4 s on 3.13 and 7.4 s on 3.15 (coverage on, as in
+CI); 20,000 mutants per target with seeds 1, 2 and 3, no failure (49 s,
+43 s and 44 s); EMBIT_FUZZ_ITERS=200000, 23 passed in 431 s on 3.15
+with coverage, no input over a second.
+
+Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
