@@ -145,6 +145,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not 32 bytes, and outputs in `PSBT.parse()` and `PSBTView.output()` for a
   `PSBT_OUT_TAP_INTERNAL_KEY` key with key data, as BIP371 and Bitcoin Core
   require. Such fields were accepted.
+- PSBT and PSET inputs and outputs raise `PSBTError` in `PSBT.parse()`,
+  `PSBTView.input()` and `PSBTView.output()` for a second
+  `PSBT_IN_TAP_BIP32_DERIVATION`, `PSBT_IN_TAP_INTERNAL_KEY`,
+  `PSBT_IN_TAP_MERKLE_ROOT`, `PSBT_OUT_TAP_INTERNAL_KEY` or
+  `PSBT_OUT_TAP_BIP32_DERIVATION` with the same key, and compressed inputs for
+  a second `PSBT_IN_NON_WITNESS_UTXO`, as BIP174 and Bitcoin Core require.
+  The first or the last value was kept.
 
 ### Fixed
 
