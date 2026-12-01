@@ -9,9 +9,40 @@ from .arguments import Key, KeyHash, Number, Raw32, Raw20
 MAX_MINISCRIPT_DEPTH = 16
 
 
+class _ScriptSize:
+    """Size of the script that read_from() has parsed so far.
+
+    Fragments add their opcodes and arguments their pushes as they are read,
+    so parsing stops as soon as the script is larger than limit, as Bitcoin
+    Core's miniscript Parse() does. The count leaves out the OP_VERIFY that
+    v: may add, a second byte for n in multi() and the extra bytes of
+    uncompressed keys, so callers check() the compiled script once it has
+    passed verify(): invalid miniscript such as multi_a(1) can't compile.
+    """
+
+    def __init__(self, limit=None, name="Script"):
+        self.limit = limit
+        self.name = name
+        self.size = 0
+
+    def add(self, n):
+        self.size += n
+        self.check(self.size)
+
+    def check(self, size):
+        if self.limit is not None and size > self.limit:
+            raise MiniscriptError(
+                "%s is larger than %d bytes" % (self.name, self.limit)
+            )
+
+
 class Miniscript(DescriptorBase):
     # most keys a multi()-style fragment accepts, None for no limit
     MAX_KEYS = None
+    # bytes of opcodes a fragment adds to its arguments when compiled, and
+    # per sub-expression or key after the first in thresh() and multi_a()
+    OPS_SIZE = 0
+    NEXT_OPS_SIZE = 0
 
     def __init__(self, *args, **kwargs):
         self.args = args
@@ -61,12 +92,18 @@ class Miniscript(DescriptorBase):
         return self.TYPE
 
     @classmethod
-    def read_from(cls, s, taproot=False, depth=0):
+    def read_from(cls, s, taproot=False, depth=0, size=None):
+        # size: a _ScriptSize shared with the nested calls, which stops
+        # parsing once the script is larger than its limit
+        if size is None:
+            size = _ScriptSize()
+
         def wrapped(m_script):
             for w in reversed(wrappers):
                 if w not in WRAPPER_NAMES:
                     raise MiniscriptError("Unknown wrapper")
                 WrapperCls = WRAPPERS[WRAPPER_NAMES.index(w)]
+                size.add(WrapperCls.OPS_SIZE)
                 m_script = WrapperCls(m_script, taproot=taproot)
             return m_script
 
@@ -86,6 +123,7 @@ class Miniscript(DescriptorBase):
         # handle boolean literals: 0 or 1
         if op in ("0", "1"):
             miniscript = JustOne() if op == "1" else JustZero()
+            size.add(miniscript.OPS_SIZE)
             return wrapped(miniscript)
         if char != b"(":
             raise MiniscriptError("Missing operator")
@@ -93,25 +131,30 @@ class Miniscript(DescriptorBase):
             raise MiniscriptError("Unknown operator '%s'" % op)
         # number of arguments, classes of args, compile fn, type, validity checker
         MiniscriptCls = OPERATORS[OPERATOR_NAMES.index(op)]
-        args = MiniscriptCls.read_arguments(s, taproot=taproot, depth=depth)
+        size.add(MiniscriptCls.OPS_SIZE)
+        args = MiniscriptCls.read_arguments(s, taproot=taproot, depth=depth, size=size)
         miniscript = MiniscriptCls(*args, taproot=taproot)
         return wrapped(miniscript)
 
     @staticmethod
-    def _read_argument(argcls, s, taproot, depth):
+    def _read_argument(argcls, s, taproot, depth, size):
         if issubclass(argcls, Miniscript):
-            return argcls.read_from(s, taproot=taproot, depth=depth)
-        return argcls.read_from(s, taproot=taproot)
+            return argcls.read_from(s, taproot=taproot, depth=depth, size=size)
+        arg = argcls.read_from(s, taproot=taproot)
+        size.add(len(arg))
+        return arg
 
     @classmethod
-    def read_arguments(cls, s, taproot=False, depth=0):
+    def read_arguments(cls, s, taproot=False, depth=0, size=None):
+        if size is None:
+            size = _ScriptSize()
         args = []
         if cls.NARGS is None:
             if type(cls.ARGCLS) == tuple:
                 firstcls, nextcls = cls.ARGCLS
             else:
                 firstcls, nextcls = cls.ARGCLS, cls.ARGCLS
-            args.append(cls._read_argument(firstcls, s, taproot, depth))
+            args.append(cls._read_argument(firstcls, s, taproot, depth, size))
             while True:
                 char = s.read(1)
                 if char == b",":
@@ -120,7 +163,9 @@ class Miniscript(DescriptorBase):
                         raise MiniscriptError(
                             "%s takes at most %d keys" % (cls.NAME, cls.MAX_KEYS)
                         )
-                    args.append(cls._read_argument(nextcls, s, taproot, depth))
+                    if len(args) > 1:
+                        size.add(cls.NEXT_OPS_SIZE)
+                    args.append(cls._read_argument(nextcls, s, taproot, depth, size))
                 elif char == b")":
                     break
                 else:
@@ -129,7 +174,7 @@ class Miniscript(DescriptorBase):
                     )
         else:
             for i in range(cls.NARGS):
-                args.append(cls._read_argument(cls.ARGCLS, s, taproot, depth))
+                args.append(cls._read_argument(cls.ARGCLS, s, taproot, depth, size))
                 if i < cls.NARGS - 1:
                     char = s.read(1)
                     if char != b",":
@@ -161,6 +206,7 @@ class Miniscript(DescriptorBase):
 class JustZero(Miniscript):
     TYPE = "B"
     PROPS = "zud"
+    OPS_SIZE = 1
 
     def inner_compile(self):
         return Number(0).compile()
@@ -172,6 +218,7 @@ class JustZero(Miniscript):
 class JustOne(Miniscript):
     TYPE = "B"
     PROPS = "zu"
+    OPS_SIZE = 1
 
     def inner_compile(self):
         return Number(1).compile()
@@ -213,6 +260,7 @@ class PkH(OneArg):
     ARGCLS = KeyHash
     TYPE = "K"
     PROPS = "ndu"
+    OPS_SIZE = 3
 
     def inner_compile(self):
         return b"\x76\xa9" + self.carg + b"\x88"
@@ -227,6 +275,7 @@ class Older(OneArg):
     ARGCLS = Number
     TYPE = "B"
     PROPS = "z"
+    OPS_SIZE = 1
 
     def inner_compile(self):
         return self.carg + b"\xb2"
@@ -256,6 +305,7 @@ class Sha256(OneArg):
     ARGCLS = Raw32
     TYPE = "B"
     PROPS = "ondu"
+    OPS_SIZE = 6
 
     def inner_compile(self):
         return b"\x82" + Number(32).compile() + b"\x88\xa8" + self.carg + b"\x87"
@@ -294,6 +344,7 @@ class AndOr(Miniscript):
     NAME = "andor"
     NARGS = 3
     ARGCLS = Miniscript
+    OPS_SIZE = 3
 
     @property
     def type(self):
@@ -391,6 +442,7 @@ class AndB(Miniscript):
     NARGS = 2
     ARGCLS = Miniscript
     TYPE = "B"
+    OPS_SIZE = 1
 
     def inner_compile(self):
         return self.args[0].compile() + self.args[1].compile() + b"\x9a"
@@ -429,6 +481,7 @@ class AndN(Miniscript):
     NAME = "and_n"
     NARGS = 2
     ARGCLS = Miniscript
+    OPS_SIZE = 4
 
     def inner_compile(self):
         return (
@@ -484,6 +537,7 @@ class OrB(Miniscript):
     NARGS = 2
     ARGCLS = Miniscript
     TYPE = "B"
+    OPS_SIZE = 1
 
     def inner_compile(self):
         return self.args[0].compile() + self.args[1].compile() + b"\x9b"
@@ -522,6 +576,7 @@ class OrC(Miniscript):
     NARGS = 2
     ARGCLS = Miniscript
     TYPE = "V"
+    OPS_SIZE = 2
 
     def inner_compile(self):
         return self.args[0].compile() + b"\x64" + self.args[1].compile() + b"\x68"
@@ -558,6 +613,7 @@ class OrD(Miniscript):
     NARGS = 2
     ARGCLS = Miniscript
     TYPE = "B"
+    OPS_SIZE = 3
 
     def inner_compile(self):
         return self.args[0].compile() + b"\x73\x64" + self.args[1].compile() + b"\x68"
@@ -597,6 +653,7 @@ class OrI(Miniscript):
     NAME = "or_i"
     NARGS = 2
     ARGCLS = Miniscript
+    OPS_SIZE = 3
 
     def inner_compile(self):
         return (
@@ -642,6 +699,8 @@ class Thresh(Miniscript):
     NARGS = None
     ARGCLS = (Number, Miniscript)
     TYPE = "B"
+    OPS_SIZE = 1
+    NEXT_OPS_SIZE = 1
 
     def inner_compile(self):
         return (
@@ -696,6 +755,8 @@ class Multi(Miniscript):
     ARGCLS = (Number, Key)
     TYPE = "B"
     PROPS = "ndu"
+    # <n> CHECKMULTISIG; above 16 keys <n> takes a second byte, not counted
+    OPS_SIZE = 2
     # Bitcoin Core's MAX_PUBKEYS_PER_MULTISIG
     MAX_KEYS = 20
     _expected_taproot = False
@@ -741,6 +802,8 @@ class Sortedmulti(Multi):
 class MultiA(Multi):
     # <key1> CHECKSIG <key2> CHECKSIGADD ... <keyN> CHECKSIGNADD <k> NUMEQUAL
     NAME = "multi_a"
+    OPS_SIZE = 2
+    NEXT_OPS_SIZE = 1
     # Bitcoin Core's MAX_PUBKEYS_PER_MULTI_A
     MAX_KEYS = 999
     _expected_taproot = True
@@ -779,6 +842,7 @@ class Pk(OneArg):
     ARGCLS = Key
     TYPE = "B"
     PROPS = "ondu"
+    OPS_SIZE = 1
 
     def inner_compile(self):
         return self.carg + b"\xac"
@@ -793,6 +857,7 @@ class Pkh(OneArg):
     ARGCLS = KeyHash
     TYPE = "B"
     PROPS = "ndu"
+    OPS_SIZE = 4
 
     def inner_compile(self):
         return b"\x76\xa9" + self.carg + b"\x88\xac"
@@ -852,6 +917,7 @@ class Wrapper(OneArg):
 class A(Wrapper):
     # TOALTSTACK [X] FROMALTSTACK
     TYPE = "W"
+    OPS_SIZE = 2
 
     def inner_compile(self):
         return b"\x6b" + self.arg.compile() + b"\x6c"
@@ -878,6 +944,7 @@ class A(Wrapper):
 class S(Wrapper):
     # SWAP [X]
     TYPE = "W"
+    OPS_SIZE = 1
 
     def inner_compile(self):
         return b"\x7c" + self.arg.compile()
@@ -906,6 +973,7 @@ class S(Wrapper):
 class C(Wrapper):
     # [X] CHECKSIG
     TYPE = "B"
+    OPS_SIZE = 1
 
     def inner_compile(self):
         return self.arg.compile() + b"\xac"
@@ -932,6 +1000,7 @@ class C(Wrapper):
 class T(Wrapper):
     # [X] 1
     TYPE = "B"
+    OPS_SIZE = 1
 
     def inner_compile(self):
         return self.arg.compile() + Number(1).compile()
@@ -964,6 +1033,7 @@ class T(Wrapper):
 class D(Wrapper):
     # DUP IF [X] ENDIF
     TYPE = "B"
+    OPS_SIZE = 3
 
     def inner_compile(self):
         return b"\x76\x63" + self.arg.compile() + b"\x68"
@@ -994,6 +1064,8 @@ class D(Wrapper):
 class V(Wrapper):
     # [X] VERIFY (or VERIFY version of last opcode in [X])
     TYPE = "V"
+    # not counted while parsing: VERIFY may replace the last opcode of [X]
+    OPS_SIZE = 0
 
     def inner_compile(self):
         """Checks last check code and makes it verify"""
@@ -1020,6 +1092,7 @@ class V(Wrapper):
 class J(Wrapper):
     # SIZE 0NOTEQUAL IF [X] ENDIF
     TYPE = "B"
+    OPS_SIZE = 4
 
     def inner_compile(self):
         return b"\x82\x92\x63" + self.arg.compile() + b"\x68"
@@ -1044,6 +1117,7 @@ class J(Wrapper):
 class N(Wrapper):
     # [X] 0NOTEQUAL
     TYPE = "B"
+    OPS_SIZE = 1
 
     def inner_compile(self):
         return self.arg.compile() + b"\x92"
@@ -1069,6 +1143,7 @@ class N(Wrapper):
 class L(Wrapper):
     # IF 0 ELSE [X] ENDIF
     TYPE = "B"
+    OPS_SIZE = 4
 
     def inner_compile(self):
         return b"\x63" + Number(0).compile() + b"\x67" + self.arg.compile() + b"\x68"
