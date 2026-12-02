@@ -270,6 +270,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   input before reading them. Scopes are now created as they are read and the
   view reads every input first, so a count larger than the PSBT fails at the
   end of the stream.
+- `bip32.detect_version()` raised `TypeError` for an empty path (`"m"` or
+  `[]`) unless a network was given, because it looked the version up in the
+  `network` argument instead of the detected network. It now returns the
+  default version of the main network, as for any other path it can't
+  classify.
 
 ## [0.8.2] - 2026-08-08
 
