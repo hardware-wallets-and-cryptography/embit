@@ -56,6 +56,35 @@ jobs:
       - name: Mypy
         run: mypy src
 
+  micropython:
+    name: Compile with the firmware's mpy-cross
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      # the micropython commit f469-disco pins (MicroPython 1.12, which can't
+      # parse variable annotations): update it along with that pin
+      MICROPYTHON_REPO: https://github.com/hardware-wallets-and-cryptography/micropython.git
+      MICROPYTHON_SHA: 6bdf1b69162b673d48042ccd021f9efa019091fa
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build mpy-cross
+        run: |
+          git init -q "$RUNNER_TEMP/micropython"
+          cd "$RUNNER_TEMP/micropython"
+          git fetch -q --depth 1 "$MICROPYTHON_REPO" "$MICROPYTHON_SHA"
+          git checkout -q FETCH_HEAD
+          # newer compilers warn about the 2019 sources, which -Werror fails
+          make -C mpy-cross CFLAGS_EXTRA=-Wno-error
+
+      # what f469-disco's manifests/embit.py freezes: src without embit/util
+      - name: Compile the frozen modules
+        working-directory: src
+        run: |
+          find . -name '*.py' -not -path './embit/util/*' -print0 |
+            xargs -0 -n1 "$RUNNER_TEMP/micropython/mpy-cross/mpy-cross" -o /dev/null
+
   tests:
     name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
@@ -135,6 +164,7 @@ jobs:
       - actionlint
       - action-pin-policy
       - lint
+      - micropython
       - tests
       - backend
     permissions:

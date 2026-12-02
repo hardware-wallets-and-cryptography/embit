@@ -160,6 +160,21 @@ above):
 (cd tests && micropython ./run_tests.py)
 ```
 
+f469-disco's unix port is such a build: its `make unix` builds the firmware's
+MicroPython 1.12 with its `secp256k1` and `hashlib` modules (the display module
+needs SDL2) into `bin/micropython_unix`, which runs these tests as above.
+
+The f469-disco firmware freezes embit with the `mpy-cross` of MicroPython 1.12,
+which can't parse variable annotations (`x: int = 0`, `self.x: int | None = None`,
+`NAME: str`): write their types as `# type:` comments, which mypy reads. The
+`micropython` CI job compiles the frozen modules with that `mpy-cross`.
+
+Tests that MicroPython runs (the modules `tests/tests/__init__.py` imports) must
+pass on 1.12 too, whose unix port has a 2 MB heap and an 80 KB stack: no
+f-strings, `bytes.hex()` or `BytesIO.tell()` (use `seek(0, 1)`), and inputs of a
+megabyte or a thousand keys need a smaller size when `sys.implementation.name` is
+`"micropython"`.
+
 Build distributions and inspect their contents:
 
 ```sh
