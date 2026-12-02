@@ -312,6 +312,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   process for one outside 0 to 3, and its `ecdsa_recover()` used the last two
   bits of a recovery id byte above 3; the pure-Python backend accepted the id
   4. Both raise `ValueError` for these now.
+- The ctypes backend's `ecdsa_recoverable_signature_serialize_compact()` gave
+  libsecp256k1 a 1-byte buffer for the recovery id, which libsecp256k1 writes
+  as a C `int`: every call wrote past the buffer, and the id read back was
+  right only on little-endian hosts. It is returned through an `int` now.
 
 ## [0.8.2] - 2026-08-08
 
