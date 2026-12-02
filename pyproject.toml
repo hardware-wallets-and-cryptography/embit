@@ -50,6 +50,12 @@ line-length = 88
 
 [tool.ruff.lint]
 select = ["E", "F", "B", "S"]
+# MicroPython's zip() takes no strict argument
+ignore = ["B905"]
+
+[tool.ruff.lint.per-file-ignores]
+# selects the secp256k1 backend by star-importing it
+"src/embit/util/secp256k1.py" = ["F403"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -1,4 +1,3 @@
-# ruff: noqa: F403
 try:
     # if it's micropython
     # `from micropython import const` is the discriminator: it raises ImportError on
