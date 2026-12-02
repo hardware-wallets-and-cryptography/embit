@@ -189,6 +189,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `non_witness_utxo`, which Bitcoin Core checks before using it. They raised
   `IndexError`; the checked `fee()` and `sign_with()` already raised
   `PSBTError` from `verify()`.
+- On the pure-Python backend, `ecdsa_signature_parse_der()` raises
+  `ValueError` and `embit.util.key.ECPubKey.verify_ecdsa()` returns False for a
+  DER signature of 0 or 1 bytes; both raised `IndexError`.
 
 ### Fixed
 

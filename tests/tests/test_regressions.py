@@ -24,6 +24,7 @@ from embit.transaction import Transaction, TransactionInput
 from embit.script import address_to_scriptpubkey
 from embit.slip39 import Share, ShareSet, rs1024_create_checksum
 from embit.util import secp256k1
+from embit.util.key import ECPubKey
 from embit.wordlists.slip39 import SLIP39_WORDS
 
 XPUB = (
@@ -168,6 +169,16 @@ class RegressionTest(TestCase):
         for secret in (0, n, 2**256 - 1):
             with self.assertRaises(ValueError):
                 secp256k1.ec_privkey_add(secret.to_bytes(32, "big"), five)
+
+    def test_short_der_signatures(self):
+        """The pure-Python backend read a DER signature's length byte before it
+        checked that the signature had one: 0 and 1 bytes raised IndexError."""
+        point = ECPubKey()
+        point.set(ec.PrivateKey((5).to_bytes(32, "big")).get_public_key().sec())
+        for der in (b"", b"\x30", b"\x30\x00", b"\x30\x01\x02"):
+            with self.assertRaises(ValueError):
+                secp256k1.ecdsa_signature_parse_der(der)
+            self.assertFalse(point.verify_ecdsa(der, bytes(32)))
 
     def test_base58_address_prefix_and_length(self):
         """D8: unknown prefixes returned None, any payload length went into
