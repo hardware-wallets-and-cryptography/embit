@@ -5,19 +5,21 @@ folder; nothing outside the repository is needed. Start here.
 
 - [`HARDENING_PROMPT.md`](HARDENING_PROMPT.md): the task. The original prompt
   plus per-item status (`↳` lines) with commit evidence, last updated at the end
-  of session 6 (S6). Sections 3 and 4 hold the defect tables and the metrics;
+  of session 7 (S7). Sections 3 and 4 hold the defect tables and the metrics;
   section 9 describes the final report.
 - This file: the current state, next steps, decisions, tools, environment and
   working conventions (the "continuation notes").
 - [`mpy-cross.md`](mpy-cross.md): how to run the M11 MicroPython syntax check.
 - [`gate.sh`](gate.sh): the pre-commit gate.
 - [`tools/`](tools): fuzz drivers and differential-check tools (S6 added the
-  namespace and AST comparisons).
-- [`scratch/`](scratch): one-off check scripts from sessions 3 to 6,
+  namespace and AST comparisons, S7 the AST comparison without annotations and
+  the mypy counts).
+- [`scratch/`](scratch): one-off check scripts from sessions 3 to 7,
   [`scratch/s5-probes/`](scratch/s5-probes) (MicroPython stack probe and shim),
-  and [`scratch/s6/`](scratch/s6) (S6 differential scripts) with
+  [`scratch/s6/`](scratch/s6) (S6 differential scripts) with
   [`scratch/s6/probes/`](scratch/s6/probes) (MicroPython, annotation and mypy
-  probes).
+  probes), and [`scratch/s7/`](scratch/s7) (S7: the backend comparison, the
+  blind sum probes, MicroPython runners, the shim generator and the CI dry run).
 - `drafts/`: removed in S6 once T2 was committed; put commit message drafts in
   a new `drafts/` or outside the repository, and delete them once committed.
 - [`sources/`](sources): pinned copies of every upstream file the commits cite
@@ -36,30 +38,36 @@ cover `src` and `tests` only.
 ## State
 
 - Repo: `/Users/anton.yurovskykh/Documents/Anton/bit/specter/embit`. Branch `hardening/hardening-robustness-new`, created from `dev-split-6ed1571236` @ `0358ac7`; that branch no longer exists locally, and `master` is the older `2b375a3`.
-  - Code: 75 commits up to `9b14c33` (S1 25, S2 9, S3 5, S4 9, S5 7, S6 20). The notes commits (`hardening-notes: ...`) change only this folder; the first one, `5726f2e`, also added the two git-ignored folders to `.gitignore`.
-  - The user pushed the branch up to `5726f2e` after S5. The 20 S6 commits and the S6 notes commit are local; don't push.
-  - For the report, list the code commits with `git log --oneline 0358ac7..HEAD --invert-grep --grep='^hardening-notes:'` (75 at `9b14c33`).
-- Working tree: clean after the S6 notes commit. `README.md` matches the branch and has T2's paragraph (`3a389aa`).
+  - Code: 93 commits up to `877883b` (S1 25, S2 9, S3 5, S4 9, S5 7, S6 20, S7 18). The notes commits (`hardening-notes: ...`) change only this folder; the first one, `5726f2e`, also added the two git-ignored folders to `.gitignore`.
+  - The user pushed the branch through `5726f2e` after S5 and through the S6 notes commit `7cc6325` after S6 (the user had rebased it). The 18 S7 commits and the S7 notes commit are local; don't push.
+  - For the report, list the code commits with `git log --oneline 0358ac7..HEAD --invert-grep --grep='^hardening-notes:'` (93 at `877883b`).
+- Working tree: clean after the S7 notes commit.
 - The stashes belong to the user; leave them alone. Do not even try to read or inspect them.
-- No extra worktrees: S6 removed `hardening-notes/embit-hardening/head` at the end (recreate it as in Tools).
+- No extra worktrees: S7 removed `hardening-notes/embit-hardening/head` at the end (recreate it as in Tools). colima, the Linux VM of the CI dry runs, is stopped.
 - The repo `.venv` is Python 3.13.18, with the pinned tools black 26.3.1, ruff 0.15.11, mypy 1.19.1, pytest 9.0.3, coverage 7.13.5, build 1.2.2.post1 (all in `constraints-dev.txt`). Never recreate it. Under 3.13 its black prints a py314-target warning, so the gate takes black from the `hardening-notes/embit-hardening/py315` venv.
-- Measured at `9b14c33`:
-  - Gate: 275 passed, 84 skipped, 453 subtests on 3.10, 3.13 and 3.15, the committed harness included (18 skips are ctypes backend tests, 66 are documented vector strict skips).
-  - libsecp256k1 (`DYLD_LIBRARY_PATH=/Users/anton.yurovskykh/Documents/Anton/bit/specter/embit/hardening-notes/embit-hardening/secp-lib EMBIT_REQUIRE_BACKEND=1`): 293 passed, 66 skipped (only the vector strict skips), 453 subtests.
+- Measured at `877883b`:
+  - Gate: 279 passed, 97 skipped, 453 subtests on 3.10, 3.13 and 3.15 (31 skips are backend tests without the library, 66 documented vector strict skips).
+  - libsecp256k1 (`DYLD_LIBRARY_PATH=/Users/anton.yurovskykh/Documents/Anton/bit/specter/embit/hardening-notes/embit-hardening/secp-lib EMBIT_REQUIRE_BACKEND=1`): 310 passed, 66 skipped (only the vector strict skips), 453 subtests; with `-k "not test_vectors"`, as CI runs it, 289 passed and no skip.
   - M12, `pytest tests/tests/test_vectors_*.py`: 21 passed, 66 skipped, 453 subtests on both backends.
-  - M2, `pytest tests/tests/test_fuzz.py` with coverage on, as in CI: 23 passed in 13.5 s (3.10), 10.9 s (3.13), 6.7 s (3.15). M3 was not re-run in S6 (S5: 200,000 mutants per target passed at `0242374`, same harness).
-  - black clean; `mpy-cross` compiles 49 of 49 files.
-  - ruff: 0 (`ruff check src`, in CI since `7cc0b39`).
-  - mypy: 104 (97 in `liquid/`, 7 outside: `descriptor/arguments.py` 3, `util/ctypes_secp256k1.py` 3, `slip39.py` 1). No `# type: ignore` in `src` yet.
-  - Coverage: 77.73% line without the harness (5054/6502, `liquid/` omitted; S5 measured 77.56% this way). The M9 command (`pytest --cov=embit --cov-branch`, harness included): 78.33% line (5093/6502), 75.92% with branches (1952/2778). Per module (M9 command): bip32 87.28, compact 93.02, ec 94.36, psbt 93.76, psbtview 90.62, script 92.05, transaction 96.88, bech32 98.86, base58 100, bip39 98.82; descriptor/arguments 91.44, base 58.33, checksum 98.18, descriptor 82.05, miniscript 77.50, taptree 86.29; ctypes_secp256k1 10.17.
-  - M13: build and `verify_package_artifacts.py --dist-dir hardening-notes/embit-hardening/dist` pass; no test or vector file in the wheel or sdist.
-  - MicroPython stack depth: not re-measured; no S6 change adds recursion (S5: parsing survives 25 levels on the 32 KB stack, 68 on 80 KB).
-- Constraints checked at `9b14c33`: the `secp256k1/secp256k1-zkp` gitlink is `d9560e0`; `.gitmodules`, `RELEASING.md` and the release workflows untouched (`ci.yml` has S1's black step and S6's ruff step); in `src` and `tests`, no added line matches `# noqa`, `type: ignore` or `pragma: no cover`; S6 removed the reason-less file-level `# ruff: noqa: F403` of `util/secp256k1.py` (now a per-file ignore in `pyproject.toml`, with its reason).
+  - M2, `pytest tests/tests/test_fuzz.py` with coverage on: 23 passed in 15.0 s (3.10), 11.7 s (3.13), 7.6 s (3.15). M3 not re-run since S5 (200,000 mutants per target passed at `0242374`, same harness).
+  - black clean; `mpy-cross` compiles 49 of 49 files; ruff 0.
+  - mypy: `mypy src` reports nothing on 3.10 and 3.13; `liquid/` has 97 with the override removed (`.venv/bin/python hardening-notes/tools/mypycount.py`). 2 `# type: ignore` in `src` (`descriptor/arguments.py`, `util/ctypes_secp256k1.py`).
+  - Coverage, the M9 command (`pytest --cov=embit --cov-branch`, pure Python, harness included): 78.45% line (5116/6521), 76.01% with branches (1967/2798). Per module, line: bip32 87.28, compact 93.02, ec 94.36, psbt 93.76, psbtview 90.62, script 92.05, transaction 96.88, bech32 98.86, base58 100, bip39 98.82; descriptor/arguments 91.44, base 58.33, checksum 98.18, descriptor 82.05, miniscript 77.50, taptree 86.29; ctypes_secp256k1 10.04, py_secp256k1 67.67, util/key 72.41. With libsecp256k1: 87% line in total, ctypes_secp256k1 78% line and 72% with branches.
+  - M13: build and `verify_package_artifacts.py --dist-dir hardening-notes/embit-hardening/dist` pass.
+  - MicroPython stack depth: not re-measured; no S7 change adds recursion (S5: parsing survives 25 levels on the 32 KB stack, 68 on 80 KB).
+- Constraints checked at `877883b`: the `secp256k1/secp256k1-zkp` gitlink is `d9560e0`; `.gitmodules`, `RELEASING.md` and the release workflows untouched (`ci.yml` has S1's black step, S6's ruff step, and S7's mypy step and backend job); in `src` and `tests`, the only added lines matching `# noqa`, `type: ignore` or `pragma: no cover` are S7's two `# type: ignore`, each with its code and reason.
+- User decisions in S7:
+  - Correct the S6 notes commit's hash after the user's rebase (`7cc6325`).
+  - Fix the blind sum's argument checks too (`6a95a53`), and every defect the backend comparison found (`f628db5`, `b8248be`, `d39f5d6`, `c069e81`, `c138558`), each in its own commit; the three found on the way (`72ca397`, `c6ce5d1`, `fa46eb3`) were reported after their commits and the user continued.
+  - `secp256k1.ctx`: a `# type: ignore[attr-defined]` (option 1 of 3); `KeyHash.parse_key()`: the planned `# type: ignore[override]`.
+  - M10: the CI job's main step deselects the vector tests (0 skips); the vector tests get their own step.
+  - colima was started for Linux dry runs of the CI job and stopped at the end.
+  - Stop before T8 and update the notes.
 - User decisions in S6:
   - No `Co-authored-by` trailer on commits (the user's edit of Working conventions, committed with these notes).
   - T4: the Liquid modules import names explicitly and keep re-exporting every embit class, function and constant through redundant aliases (`X as X`); standard library helpers and module objects are no longer re-exported (option 1 of 4; Specter DIY imports `ser_string` from `embit.liquid.psetview`).
   - Fold `dab3db7` (the fix of a regression in `77ccc97`) into `77ccc97`: now `f9c37c5`, followed by `677a6bd`.
-  - Stop before T5 part H and update the notes; every script used for checks lives in this folder (`tools/`, `scratch/s6/`).
+  - Every script used for checks lives in this folder (`tools/`, `scratch/s6/`, `scratch/s7/`).
 
 ## Commits (oldest first)
 
@@ -146,6 +154,25 @@ f9c37c5 psbt, psbtview: check an input's output index before using its previous 
 677a6bd psbt: declare the types of PSBT scope fields                                 T5 part E
 418052c psbtview: return what the input passes cache                                 T5 part F
 9b14c33 util: declare the ECDH hash function argument as a pointer                   T5 review (defect, libsecp256k1)
+---- session 7 ----
+5c50b41 util: give libsecp256k1 a buffer of its own for the last blinding factor   T5 review (defect, libsecp256k1)
+6a95a53 util: check the arguments of pedersen_blind_generator_blind_sum()          T5 review (defect, libsecp256k1)
+d31d930 descriptor: type derivation paths and keep KeyHash's parameter name        T5 part G
+6a755fb slip39: declare the type of the share groups in recover()                  T5 part G
+85f7eb8 util: let mypy accept the context kept on the libsecp256k1 object          T5 part G (user decision)
+7eb13e2 pyproject: leave the Liquid modules' mypy errors unreported                T5 part H
+0bf3378 ci: check src with mypy                                                    T5 part H / M8
+59cac33 tests: fail backend tests instead of skipping them under EMBIT_REQUIRE_BACKEND  T7 / M10
+f628db5 util: count S = (n - 1) / 2 as low on the pure-Python backend             T7 comparison (defect, BIP146)
+b8248be util: accept only the recovery ids 0 to 3                                  T7 comparison (defect, libsecp256k1)
+72ca397 util: return the recovery id of a compact signature through an int         T7 review (defect, libsecp256k1)
+d39f5d6 util: refuse the key tweaks libsecp256k1 refuses on the pure-Python backend  T7 comparison (defect, BIP32)
+c069e81 util: check a DER signature's length before reading it on pure Python      T7 comparison (defect)
+c138558 util: refuse compact signatures with R or S of n or more on pure Python    T7 comparison (defect, libsecp256k1)
+c6ce5d1 util: declare the argument types of secp256k1_ecdsa_signature_normalize()  T7 argtypes check (defect)
+fa46eb3 util: refuse to negate an invalid secret on both backends                  T7 comparison (defect, libsecp256k1)
+01f52a8 tests: compare the libsecp256k1 and pure-Python backends                   T7
+877883b ci: test the libsecp256k1 backend                                          T7 / M10
 ```
 
 S5 tests:
@@ -167,35 +194,41 @@ S6 tests:
 - `9b14c33`: `test_bindings::test_ecdh_binding_has_argument_types` (skipped without the library). Fixed.
 - The lint and typing commits change no behaviour and have no test; their differential checks are in their bodies. Only `392ccaf` and `86cdca0` have CHANGELOG entries (Changed: the Liquid namespaces).
 
-Pinned citation sources (copies in [`sources/`](sources)): Bitcoin Core `bitcoin/bitcoin@4cf0f7c80cd4da7c7f79a958f7455c4bfd1f86aa`, BIPs `bitcoin/bips@9f3d3bc6a60db16efbdc71ac8f7ea30217fc0c39`, SLIP-0039 `satoshilabs/slips@dea491772f32b78a75c1190f2102037f1964fa81`, Elements `ElementsProject/elements@3c40bb994720616841715448cb9957ada984c556`, `trezor/python-mnemonic@b57a5ad7`, `trezor/python-shamir-mnemonic@4c63da0a`, and libsecp256k1 in the repository's submodule at `d9560e0`. S6 added BIP39's text and python-mnemonic's `src/mnemonic/mnemonic.py` (42 files in all).
+S7 tests:
+
+- `5c50b41`: `test_bindings::test_blind_sum_does_not_change_its_arguments` (the caller's factors unchanged; the result balances inputs and outputs mod n). Fixed.
+- `6a95a53`: `test_bindings::test_blind_sum_checks_its_arguments` (aborts the test process at the previous commit). Fixed.
+- `f628db5`: `test_regressions::test_largest_low_s_is_valid` (with nonce k, the key (S k − z) / r signs with S = (n − 1) / 2; (n + 1) / 2 is refused when parsing or verifying). Fixed.
+- `b8248be`: `test_bindings::test_recovery_ids_are_checked` (aborts at the previous commit). Fixed.
+- `72ca397`: `test_bindings::test_recovery_id_is_returned_as_an_int` (checks the argtype; the old binding gave the right ids on little-endian hosts). Fixed.
+- `d39f5d6`: `test_regressions::test_key_tweaks_are_checked`. Fixed.
+- `c069e81`: `test_regressions::test_short_der_signatures`. Changed.
+- `c138558`: `test_regressions::test_compact_signature_range`. Changed.
+- `c6ce5d1`: `test_bindings::test_every_binding_declares_its_arguments` (every `_secp.secp256k1_*(` call in the module's source). Fixed.
+- `fa46eb3`: `test_bindings::test_negating_an_invalid_secret`. Fixed.
+- `59cac33`: `tests/tests/backend.py` (`skip_unless_backend()`) in `test_bindings`, `test_ecdh`, `test_liquid` and `test_threading`; `README.md` documents `EMBIT_REQUIRE_BACKEND`.
+- `01f52a8`: `tests/tests/test_backend_parity.py` (7 tests, about 550 cases, 6.7 s with the library; at `59cac33` five fail and the recovery test aborts).
+- The `test_regressions` tests run on MicroPython too (all but the low-S one checked on the unix port with the shim); `test_bindings` and the parity tests are CPython only and skip without the library. The typing, config and CI commits have no test; their checks are in their bodies.
+
+Pinned citation sources (copies in [`sources/`](sources)): Bitcoin Core `bitcoin/bitcoin@4cf0f7c80cd4da7c7f79a958f7455c4bfd1f86aa`, BIPs `bitcoin/bips@9f3d3bc6a60db16efbdc71ac8f7ea30217fc0c39`, SLIP-0039 `satoshilabs/slips@dea491772f32b78a75c1190f2102037f1964fa81`, Elements `ElementsProject/elements@3c40bb994720616841715448cb9957ada984c556`, `trezor/python-mnemonic@b57a5ad7`, `trezor/python-shamir-mnemonic@4c63da0a`, and libsecp256k1 in the repository's submodule at `d9560e0`. S6 added BIP39's text and python-mnemonic's `src/mnemonic/mnemonic.py` (42 files in all); S7 added BIP146's text (43).
 
 ## Next steps, in order
 
-1. **T5 part G: the last 7 mypy errors outside `liquid/`.** The user stopped S6 right before this.
-   - `descriptor/arguments.py`: `KeyOrigin.__init__(..., derivation: list)` and `AllowedDerivation.check_derivation(self, derivation: list)` take `list[int]`.
-   - `descriptor/arguments.py`: `KeyHash.parse_key(cls, k, *args, **kwargs)` overrides `Key.parse_key(cls, key, taproot=False)` with another parameter name. Planned: the first `# type: ignore[override]`, its reason on the line above (the public parameter name `k` stays; renaming it would change a public signature, constraint 2). Renaming is the alternative (section 7).
-   - `slip39.py`: `groups: dict[int, list[Share]] = {}` in `ShareSet.recover()` (a local annotation, never evaluated).
-   - `util/ctypes_secp256k1.py`: `secp256k1.ctx = ...` sets an attribute on the `CDLL`, which typeshed doesn't declare ("CDLL has no attribute ctx"), and every function default reads `_secp.ctx`. Options: a `# type: ignore[attr-defined]` with the reason (ctypes objects take attributes at runtime), or a module variable for the context (touches every default). `setattr()` with a constant name trips ruff's B010.
-   - `util/ctypes_secp256k1.py`, `pedersen_blind_generator_blind_sum()`: `cast(p, c_void_p).value` is `int | None`; raising `ValueError` for `None` narrows both uses. Liquid/ZKP code: run the libsecp256k1 suite.
-   - Then mypy outside `liquid/` is 0. Anything that isn't an annotation gets a differential check (Tools).
-2. **T5 part H: the Liquid override and the CI step.**
-   - `pyproject.toml`: `[[tool.mypy.overrides]]` with `module = ["embit.liquid", "embit.liquid.*"]` and `ignore_errors = true`, so `mypy src` reports nothing.
-   - The `liquid/` count (≤ 134): 97 at `9b14c33`, measured without the override. Decide how the report measures it (e.g. the override removed in a scratch copy of `pyproject.toml`, `mypy --config-file`) and say so; S6's typing of the base classes made some Liquid errors appear and others go.
-   - CI: a `mypy src` step in the lint job (mypy 1.19.1 is in `constraints-dev.txt`); then actionlint and `tools/verify_github_actions_pins.py --self-test`.
-3. **T7, backend CI job and `test_backend_parity.py`.**
-   - CI: `submodules: recursive`, `make -C secp256k1`, install `secp256k1/build/libsecp256k1_linux_x86_64.so` as `/usr/local/lib/libsecp256k1.so` and run `ldconfig`.
-   - Skip helpers fail under `EMBIT_REQUIRE_BACKEND=1`. The 66 vector strict skips are documented deviations, not backend skips; decide how M10's "0 skips" treats them (count only backend skips, or run the job with `-k "not test_vectors"` plus a separate vector step) and say so in the report. `test_bindings` has 5 tests now (S6 added the ECDH binding check).
-   - At `d9560e0`, `schnorrsig_sign(msg, sk)` without aux gives the same signature on both backends (both skip BIP340's aux masking), so parity tests can compare aux-less signatures. High-S DER signatures are refused at different points (parse on pure Python, verify on libsecp256k1). S5: include public keys with a coordinate ≥ p (both reject them now, `8e708f5`) and hybrid `06`/`07` keys (both reject them). S6: compare ECDH with and without a custom hash function (`py_secp256k1` has no `ecdh()`; derive the expected secret as `test_ecdh_binding_has_argument_types` does), and consider checking that every function `ctypes_secp256k1` configures got its argtypes (only `secp256k1_ecdh` hadn't, `9b14c33`).
-4. **T8, coverage**: `branch = true`, `fail_under`. At `9b14c33` the M9 command gives 78.33% line and 75.92% with branches; 85% is likely not reached (the ctypes module caps the pure-Python job at about 90%).
-5. **T9, `mpy-cross` CI step**: pin `mpy-cross==1.29.0.post2`; the manylinux1_x86_64 wheel's sha256 is `026f088706e7a4b19817ede9c22a9086e0dd837d58ec27243cd0bd742b3b6bde`. pip takes `--hash` only in a requirements file. The local check is in [`mpy-cross.md`](mpy-cross.md).
-6. **T10, "Errors and limits" in `docs/api/README.md`.**
+1. **T8, coverage (M9)**: `branch = true` and `fail_under` in `pyproject.toml`, and behavior tests for gaps, invalid-input paths first.
+   - At `877883b` the M9 command gives 78.45% line and 76.01% with branches (pure Python, harness included). 85% is likely not reached: `ctypes_secp256k1.py` (707 statements, 10% covered without the library) caps the pure-Python total near 90%.
+   - With `branch = true`, the backend job's gate (`coverage report --include="*/util/ctypes_secp256k1.py" --fail-under=75`, over both pytest steps) reads lines and branches together: 72% at `877883b` (78% line). Raise it (the Liquid bindings' invalid-input paths are mostly uncovered) or measure that gate without branches, and say which in the report.
+   - `fail_under` is the achieved total minus 1 (task text); decide whether it applies to the pure-Python jobs only (the backend job's total is higher, 87% line).
+2. **T9, `mpy-cross` CI step**: pin `mpy-cross==1.29.0.post2`; the manylinux1_x86_64 wheel's sha256 is `026f088706e7a4b19817ede9c22a9086e0dd837d58ec27243cd0bd742b3b6bde`. pip takes `--hash` only in a requirements file. The local check is in [`mpy-cross.md`](mpy-cross.md); a dry run in a Linux container is possible as for the backend job (Environment).
+3. **T10, "Errors and limits" in `docs/api/README.md`.**
    - The error contract, `compact.MAX_SIZE`/`read_size()`, and PSBTv2 counts bounded by it.
    - `MAX_MINISCRIPT_DEPTH` 16, `MAX_TAPTREE_DEPTH` 128, `base58.MAX_DECODE_LENGTH` 1000, `Multi.MAX_KEYS` 20 and `MultiA.MAX_KEYS` 999, `MAX_P2SH_SCRIPT_SIZE` 520, `MAX_P2WSH_SCRIPT_SIZE` 3600 and (S5) `MAX_TAPSCRIPT_SIZE` 329482, checked while parsing; miniscript numbers ≤ 2^31−1.
    - The BIP370/371 field rules, the control block bound, and (S5) the BIP174/371 rules now in `docs/api/psbt.md` (no key data, 32-byte Merkle root, unique keys, 4-byte fingerprint, DER partial signatures), public key coordinates below p, and the witness rule in `docs/api/transaction.md`.
    - S4: descriptor checksums (`check_checksum()`), and bech32 addresses limited to the HRPs of `embit.networks.NETWORKS`. `docs/api/descriptor/README.md` is an empty stub.
    - S6: an output index past `non_witness_utxo` raises `PSBTError` in the UTXO accessors (in `docs/api/psbt.md`); the Liquid modules' namespaces (CHANGELOG); `detect_version()` for an empty path (CHANGELOG).
+   - S7: the secp256k1 backends raise `ValueError` for invalid secrets, tweaks, recovery ids, compact and DER encodings and blind sum arguments, on both backends; the LOW_S bound, S ≤ (n − 1) / 2; `EMBIT_REQUIRE_BACKEND` is in `README.md`.
    - The harness docstring describes the contract inline; once this section exists, it may point to it.
-7. **T11 and the final report** (`HARDENING_PROMPT.md`, section 9): M1–M13 from a fresh clone. Decide what the branch carries upstream: this folder is committed on it.
+4. **T11 and the final report** (`HARDENING_PROMPT.md`, section 9): M1–M13 from a fresh clone. Decide what the branch carries upstream: this folder is committed on it.
+5. Bring the S7 items of `HARDENING_PROMPT.md` section 7 to the user with the report; none blocks T8 to T10.
 
 ## Decisions made (justify in the report)
 
@@ -261,6 +294,19 @@ Pinned citation sources (copies in [`sources/`](sources)): Bitcoin Core `bitcoin
 - Defects found by the type review got their own fix commits before the typing commit of the same file (`781fbde`, `f9c37c5`, `9b14c33`). The output index check raises `PSBTError` in the accessors and leaves parsing as it is; Core's rejection while parsing is a section 7 decision.
 - `_output_total` starts at 0 (`_output_digests` marks the output pass as done), and `_verify_inputs()` refuses missing facts instead of iterating over a default (fail closed).
 
+### S7:
+
+- User: see State (the blind sum's argument checks and every defect of the backend comparison fixed, each in its own commit; `# type: ignore` for `secp256k1.ctx` and `KeyHash.parse_key()`; M10 in two CI steps; colima for dry runs).
+- A defect the type review or the comparison finds gets its own commit before the typing, test or CI commit of the same area, as in S6; defects found while preparing a commit (recovery id output, normalize argtypes, negation) were reported after their commits.
+- Tests of the active backend's behavior go in `test_regressions` (gate on pure Python, the backend job on libsecp256k1, MicroPython); tests that need both backends by name, or whose result on MicroPython's C module is unknown (negation, recovery ids), go in `test_bindings` (CPython only, skipped without the library).
+- New `ValueError` messages repeat the ctypes binding's ("Failed to tweak the secret", "Failed parsing compact signature"), so both backends raise the same text.
+- CHANGELOG: aborts, crashes, over-reads and wrong results under Fixed; `IndexError` → `ValueError` and newly refused input under Changed, as for S1's `ec.Signature.parse()` entry.
+- The backend comparison passes only structures a backend made: libsecp256k1 doesn't check hand-made ones (an all-zero public key aborts). Mutated signatures are judged by parsing and verifying together, which covers the documented DER difference (high S, out-of-range numbers).
+- The MicroPython shim is generated from `src` (`scratch/s7/make_mpshim.py`); the S5 copy had missed `8e708f5`.
+- Typing commits: `tools/astsame.py --annotations` (the AST without annotations is unchanged) plus MicroPython runs of the changed code.
+- The CI backend job uses Python 3.13, runs both test steps with `-q -rs` (pytest 9.0.3 shows subtests and their skips only with `-q`), installs the library as `secp256k1/README.md` says, and gates the ctypes module's line coverage at 75%; the package job waits for it.
+- Liquid findings of S7 (field sizes, negation results) are recorded for decision, not changed: Liquid is in scope for parser robustness, and these touch Elements field rules and Liquid feature code.
+
 ## Decisions needed (report; ask the user when one blocks work)
 
 - The `HARDENING_PROMPT.md` section 7 items: BIP39 NFKD; the submodule URL check in `package-content-verification.yml:49`; witness versions 2–16 in `address_to_scriptpubkey` (BIP350's vectors pin it with strict skips; Core also accepts P2A).
@@ -283,12 +329,17 @@ Pinned citation sources (copies in [`sources/`](sources)): Bitcoin Core `bitcoin
   - `KeyHash.parse_key()` keeps its parameter name `k` (with the planned `# type: ignore[override]`) or is renamed to `key` (a signature change).
   - `HDKey` judges a key by its class (`isinstance`) where it used `is_private`; the same for every key embit creates.
   - `misc.TYPE_CHECKING` is a new module attribute: a flag for type checkers, not API, so no CHANGELOG entry.
+- S7 (details in `HARDENING_PROMPT.md` section 7):
+  - An all-zero internal public key aborts the ctypes bindings that load it (libsecp256k1 `ARG_CHECK`); recommend documenting that internal structures come from the backend.
+  - The ctypes `ecdh()` raises `RuntimeError` for an invalid scalar (unreachable through `PrivateKey.ecdh()`; `test_ecdh` pins `RuntimeError` for a failing custom hash).
+  - ctypes takes integers outside [0, 2^64) modulo 2^64 (`pedersen_commit()` and others).
+  - Liquid: `liquid/descriptor.py` discards the results of `ec_privkey_negate()`/`ec_pubkey_negate()` (copies on CPython; MicroPython's module semantics unknown); PSET output assets and input blinding factors parse at any length.
 - The M5 result for `tr()` (decided: no cap; report as not reached).
 - Whether this folder goes upstream with the branch (T11).
 
 ## Sources
 
-[`sources/README.md`](sources/README.md) maps every file to its upstream URL at the pinned commit; `cd hardening-notes/sources && shasum -a 256 -c SHA256SUMS` checks all 40. The repository's test vectors are separate, under `tests/tests/data/vectors/` (with their own `README.md`).
+[`sources/README.md`](sources/README.md) maps every file to its upstream URL at the pinned commit; `cd hardening-notes/sources && shasum -a 256 -c SHA256SUMS` checks all 43. The repository's test vectors are separate, under `tests/tests/data/vectors/` (with their own `README.md`).
 
 ## Tools
 
@@ -313,6 +364,14 @@ Run everything from the repository root.
 - Mutation checks: copy `src` to `/Users/anton.yurovskykh/Documents/Anton/bit/specter/embit/hardening-notes/embit-hardening/s5/mut`, remove one condition with a small Python replace, run the test with `PYTHONPATH=/Users/anton.yurovskykh/Documents/Anton/bit/specter/embit/hardening-notes/embit-hardening/s5/mut`; or monkeypatch and run the `TestCase` with the stdlib runner.
 - M13: `.venv/bin/python -m build --sdist --wheel --no-isolation --outdir hardening-notes/embit-hardening/dist && .venv/bin/python tools/verify_package_artifacts.py --dist-dir hardening-notes/embit-hardening/dist` (the repository's `tools/`, not this folder's).
 
+- S7 (`tools/`): `astsame.py --annotations REV FILE...` also drops annotations before comparing (typing commits); `mypycount.py [PYTHON]` counts mypy's errors in and outside `liquid/`, with `pyproject.toml` as it is and with the `embit.liquid` override removed (a temporary copy passed with `--config-file`); run it from the repository root.
+- S7 (`scratch/s7/`; data in `hardening-notes/embit-hardening/s7`), with `DYLD_LIBRARY_PATH` set to the `secp-lib` folder:
+  - `parity_probe.py [N] [SEED] [FUNCTION]`: both backends function by function on seeded valid, boundary and invalid inputs; lists each kind of difference (a third argument prints one function's cases). Calls that can reach an `ARG_CHECK` run in subprocesses. At `877883b` only the documented DER class is left (high S, out-of-range numbers).
+  - The blind sum: `blind_sum_alias.py` (the caller's bytes and a code constant), `blind_sum_pset.py` (`PSET.blind()` on crafted, serialized PSETs; the abort and short-factor cases in subprocesses), `blind_sum_args.py` (each invalid argument in its own process), `blind_sum_diff.py OUT` (3,000 argument sets and the blinded test PSET; run in both trees and `cmp`).
+  - `normalize_diff.py OUT`, `negate_diff.py OUT`: 2,000 cases each, for the differential checks of `c6ce5d1` and `fa46eb3`.
+  - MicroPython: `make_mpshim.py [SRC]` rebuilds `scratch/s5-probes/mpshim/secp256k1.py` and `_shimkey.py` from `src` (run it before MicroPython runs that use the pure-Python backend); `mp_regressions.py test_name...` runs `RegressionTest` methods on the unix port; `mp_arguments.py` and `mp_slip39.py` are the typing commits' checks. Each docstring gives the command (from outside the repository root).
+  - `ci_backend_dryrun.sh`: the backend CI job's steps in an Ubuntu 24.04 container (Environment).
+
 ## Environment
 
 Prerequisites (the versions S5 used): uv 0.13.9, which provides Python 3.10.22 and 3.13.18; Homebrew's Python 3.15.2 at `/opt/homebrew/bin/python3.15`; Apple clang 21 and make for libsecp256k1 and MicroPython; git and curl; the repository's `.venv` (see State).
@@ -334,6 +393,9 @@ mkdir -p hardening-notes/embit-vectors && cp -R hardening-notes/sources hardenin
 - The ctypes backend: `DYLD_LIBRARY_PATH=/Users/anton.yurovskykh/Documents/Anton/bit/specter/embit/hardening-notes/embit-hardening/secp-lib` (plus `EMBIT_REQUIRE_BACKEND=1`).
 - MicroPython v1.29.0 unix port (S5 rebuilt it in a few minutes): `cd hardening-notes/embit-hardening && git clone -q --depth 1 --branch v1.29.0 https://github.com/micropython/micropython.git && cd micropython && make -s -C mpy-cross -j8 && cd ports/unix && make -s submodules && make -s -j8 MICROPY_PY_FFI=0 && make -s -j8 MICROPY_PY_FFI=0 BUILD=build-stack32k CFLAGS_EXTRA="-DUNIX_STACK_MULTIPLIER=4/5"`. The stack is `40000 * UNIX_STACK_MULTIPLIER` bytes: 80 KB by default on 64-bit, 32 KB with 4/5, about what STM32's 16 KB means on a 32-bit device. embit needs `scratch/s5-probes/mpshim` on `MICROPYPATH`.
 - actionlint 1.7.12, for the CI tasks (T4, T7, T9), checked against the sha256 published with the release: `cd hardening-notes/embit-hardening && curl -sSfLO https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_darwin_arm64.tar.gz && echo "aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f  actionlint_1.7.12_darwin_arm64.tar.gz" | shasum -a 256 -c && tar xzf actionlint_1.7.12_darwin_arm64.tar.gz actionlint`. Run `/Users/anton.yurovskykh/Documents/Anton/bit/specter/embit/hardening-notes/embit-hardening/actionlint` from the repository root; it reports nothing at `9be1aef` (S5 ran this recipe). The linux_amd64 tarball's sha256 is `8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8`.
+
+- colima 0.10.3 and the docker CLI (Homebrew) run Linux containers for CI dry runs: `colima start --cpu 4 --memory 4` (the first start creates the VM; S7 left it stopped), `colima stop` afterwards. The backend job: `docker run --rm --platform linux/arm64 -v "$PWD":/src:ro ubuntu:24.04 bash /src/hardening-notes/scratch/s7/ci_backend_dryrun.sh` from the repository root (about a minute, native). `--platform linux/amd64` emulates the runner's x86_64 with qemu: about 7 minutes, the link can crash (`collect2`), and the 1 s timing test fails, about nine times slower. Inside, the script clones `HEAD` and the submodule from the mount (it sets `protocol.file.allow`) and takes Python 3.13 from uv, as Ubuntu 24.04's 3.12.3 is older than CI's.
+- CI lint job replay (S7): a Python 3.10 venv with only `constraints-dev.txt` installed (`uv venv --python 3.10 hardening-notes/embit-hardening/ci-lint`, then pip with `--require-hashes`), running `black --check --diff src tests`, `ruff check src` and `mypy src` in a clean worktree of the commit; removed at the end of S7.
 
 ## Working conventions
 
@@ -359,3 +421,8 @@ mkdir -p hardening-notes/embit-vectors && cp -R hardening-notes/sources hardenin
 - mypy and MicroPython, run from the repository root, see the libsecp256k1 `secp256k1/` directory as a namespace package: mypy typed `import secp256k1` as an empty module, and the MicroPython probes must run from another directory.
 - Annotations: on locals and on `self.x` inside functions they are never evaluated; in signatures and class bodies CPython 3.10 to 3.13 evaluates them (builtin generics and `X | None` are fine; MicroPython ignores them); quote anything else. No `typing` import at runtime.
 - Rewrite history only when the user asks: rebuild the commits in the scratch worktree (cherry-pick, `commit --amend -F`), check that the new tip's tree equals the old one and that the suite passes at each rewritten commit, then move the branch with `git update-ref <ref> <new> <old>`. No stash; the user's uncommitted edits stay untouched.
+- S7: in a worktree, `git -C <worktree> checkout HEAD` means the worktree's own HEAD; pass the main repository's hash (`git rev-parse HEAD`).
+- S7: don't edit a script while a shell or a container still runs it: bash reads scripts as it goes.
+- S7: pytest 9.0.3 leaves subtests, and so the vector strict skips, out of its summary at the default verbosity; `-q` shows them and `-q -rs` lists them.
+- S7: a call that reaches a libsecp256k1 `ARG_CHECK` aborts the process (the default illegal callback); probe such calls in subprocesses. Showing such a fix "fails at the previous commit" means the test process aborts.
+- S7: the pre-commit hook moves unstaged changes to its own patch file during a commit and restores them; it doesn't use `git stash`.

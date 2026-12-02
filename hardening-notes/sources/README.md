@@ -14,7 +14,7 @@ this folder at `hardening-notes/embit-vectors/dl` (`cp -R hardening-notes/source
 
 | Local file | Upstream |
 | --- | --- |
-| `bitcoin-bips/bip-0NNN.mediawiki` (BIP32, 39, 173, 174, 340, 341, 350, 370, 371, 380 to 387, 389, 390) | `https://raw.githubusercontent.com/bitcoin/bips/9f3d3bc6a60db16efbdc71ac8f7ea30217fc0c39/bip-0NNN.mediawiki` |
+| `bitcoin-bips/bip-0NNN.mediawiki` (BIP32, 39, 146, 173, 174, 340, 341, 350, 370, 371, 380 to 387, 389, 390) | `https://raw.githubusercontent.com/bitcoin/bips/9f3d3bc6a60db16efbdc71ac8f7ea30217fc0c39/bip-0NNN.mediawiki` |
 | `bitcoin-bips/bip-0340-test-vectors.csv` | same commit, `bip-0340/test-vectors.csv` |
 | `bitcoin-bips/bip-0341-wallet-test-vectors.json` | same commit, `bip-0341/wallet-test-vectors.json` |
 | `bitcoin-core/consensus.h` | `https://raw.githubusercontent.com/bitcoin/bitcoin/4cf0f7c80cd4da7c7f79a958f7455c4bfd1f86aa/src/consensus/consensus.h` |

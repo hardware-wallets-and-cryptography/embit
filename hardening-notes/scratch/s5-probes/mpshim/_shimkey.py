@@ -99,7 +99,8 @@ class EllipticCurve:
         return ((inv_2 * x1) % self.p, (inv_3 * y1) % self.p, 1)
 
     def has_even_y(self, p1):
-        """Whether the point p1 has an even Y coordinate when expressed in affine coordinates."""
+        """Whether the point p1 has an even Y coordinate when expressed in affine
+        coordinates."""
         return not (p1[2] == 0 or self.affine(p1)[1] & 1)
 
     def negate(self, p1):
@@ -130,7 +131,8 @@ class EllipticCurve:
         return jacobi_symbol(x_3 + self.a * x + self.b, self.p) != -1
 
     def lift_x(self, x):
-        """Given an X coordinate on the curve, return a corresponding affine point for which the Y coordinate is even."""
+        """Given an X coordinate on the curve, return a corresponding affine point
+        for which the Y coordinate is even."""
         x_3 = pow(x, 3, self.p)
         v = x_3 + self.a * x + self.b
         y = modsqrt(v, self.p)
@@ -141,7 +143,8 @@ class EllipticCurve:
     def double(self, p1):
         """Double a Jacobian tuple p1
 
-        See https://en.wikibooks.org/wiki/Cryptography/Prime_Curve/Jacobian_Coordinates - Point Doubling
+        See "Point Doubling" in
+        https://en.wikibooks.org/wiki/Cryptography/Prime_Curve/Jacobian_Coordinates
         """
         x1, y1, z1 = p1
         if z1 == 0:
@@ -162,7 +165,8 @@ class EllipticCurve:
     def add_mixed(self, p1, p2):
         """Add a Jacobian tuple p1 and an affine tuple p2
 
-        See https://en.wikibooks.org/wiki/Cryptography/Prime_Curve/Jacobian_Coordinates - Point Addition (with affine point)
+        See "Point Addition (with affine point)" in
+        https://en.wikibooks.org/wiki/Cryptography/Prime_Curve/Jacobian_Coordinates
         """
         x1, y1, z1 = p1
         x2, y2, z2 = p2
@@ -194,7 +198,8 @@ class EllipticCurve:
     def add(self, p1, p2):
         """Add two Jacobian tuples p1 and p2
 
-        See https://en.wikibooks.org/wiki/Cryptography/Prime_Curve/Jacobian_Coordinates - Point Addition
+        See "Point Addition" in
+        https://en.wikibooks.org/wiki/Cryptography/Prime_Curve/Jacobian_Coordinates
         """
         x1, y1, z1 = p1
         x2, y2, z2 = p2
@@ -203,7 +208,8 @@ class EllipticCurve:
             return p2
         if z2 == 0:
             return p1
-        # Adding an Affine to a Jacobian is more efficient since we save field multiplications and squarings when z = 1
+        # Adding an Affine to a Jacobian is more efficient since we save field
+        # multiplications and squarings when z = 1
         if z1 == 1:
             return self.add_mixed(p2, p1)
         if z2 == 1:
@@ -265,20 +271,27 @@ class ECPubKey:
         self.valid = False
 
     def set(self, data):
-        """Construct a public key from a serialization in compressed or uncompressed format"""
+        """Construct a public key from a serialization in compressed or
+        uncompressed format"""
+        # coordinates are field elements: reducing them mod p would parse
+        # another key, so x and y must be below p, as in libsecp256k1
         if len(data) == 65 and data[0] == 0x04:
             p = (
                 int.from_bytes(data[1:33], "big"),
                 int.from_bytes(data[33:65], "big"),
                 1,
             )
-            self.valid = SECP256K1.on_curve(p)
+            self.valid = (
+                p[0] < SECP256K1_FIELD_SIZE
+                and p[1] < SECP256K1_FIELD_SIZE
+                and SECP256K1.on_curve(p)
+            )
             if self.valid:
                 self.p = p
                 self.compressed = False
         elif len(data) == 33 and (data[0] == 0x02 or data[0] == 0x03):
             x = int.from_bytes(data[1:33], "big")
-            if SECP256K1.is_x_coord(x):
+            if x < SECP256K1_FIELD_SIZE and SECP256K1.is_x_coord(x):
                 p = SECP256K1.lift_x(x)
                 # Make the Y coordinate odd if required (lift_x always produces
                 # a point with an even Y coordinate).
@@ -314,16 +327,16 @@ class ECPubKey:
     def verify_ecdsa(self, sig, msg, low_s=True):
         """Verify a strictly DER-encoded ECDSA signature against this pubkey.
 
-        See https://en.wikipedia.org/wiki/Elliptic_Curve_Digital_Signature_Algorithm for the
-        ECDSA verifier algorithm"""
+        See https://en.wikipedia.org/wiki/Elliptic_Curve_Digital_Signature_Algorithm
+        for the ECDSA verifier algorithm"""
         if not self.valid:
             raise ValueError("Invalid public key")
 
         # Extract r and s from the DER formatted signature. Return false for
         # any DER encoding errors.
-        if sig[1] + 2 != len(sig):
-            return False
         if len(sig) < 4:
+            return False
+        if sig[1] + 2 != len(sig):
             return False
         if sig[0] != 0x30:
             return False
@@ -355,7 +368,7 @@ class ECPubKey:
         # Verify that r and s are within the group order
         if r < 1 or s < 1 or r >= SECP256K1_ORDER or s >= SECP256K1_ORDER:
             return False
-        if low_s and s >= SECP256K1_ORDER_HALF:
+        if low_s and s > SECP256K1_ORDER_HALF:
             return False
         z = int.from_bytes(msg, "big")
 
@@ -388,7 +401,8 @@ class ECKey:
         self.valid = False
 
     def set(self, secret, compressed):
-        """Construct a private key object with given 32-byte secret and compressed flag."""
+        """Construct a private key object with given 32-byte secret and compressed
+        flag."""
         if len(secret) != 32:
             raise ValueError("Invalid secret key length")
         secret = int.from_bytes(secret, "big")
@@ -429,8 +443,8 @@ class ECKey:
     def sign_ecdsa(self, msg, nonce_function=None, extra_data=None, low_s=True):
         """Construct a DER-encoded ECDSA signature with this key.
 
-        See https://en.wikipedia.org/wiki/Elliptic_Curve_Digital_Signature_Algorithm for the
-        ECDSA signer algorithm."""
+        See https://en.wikipedia.org/wiki/Elliptic_Curve_Digital_Signature_Algorithm
+        for the ECDSA signer algorithm."""
         if not self.valid:
             raise ValueError("Invalid private key")
         z = int.from_bytes(msg, "big")
