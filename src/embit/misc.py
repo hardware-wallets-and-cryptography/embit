@@ -7,7 +7,8 @@ if sys.implementation.name == "micropython":
     from micropython import const
     import secp256k1
 else:
-    from .util import secp256k1
+    # ec, bip32 and liquid.descriptor import the backend from here
+    from .util import secp256k1 as secp256k1
 
     def const(x):
         return x

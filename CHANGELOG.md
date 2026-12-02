@@ -179,6 +179,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `embit.liquid.psetview`, and also `BytesIO`, `OrderedDict`, `gc`, `sys`,
   `ec`, `hashes`, `secp256k1` and `slip77` from `embit.liquid.psetview`.
   Import them from their own modules.
+- `embit.liquid.blip32`, `embit.liquid.pset` and `embit.liquid.transaction` no
+  longer import modules they don't use, so `sys` (`embit.liquid.blip32`),
+  `compact`, `BytesIO` and `OrderedDict` (`embit.liquid.pset`), and `io` and
+  `hashes` (`embit.liquid.transaction`) can't be imported from them any more.
 
 ### Fixed
 

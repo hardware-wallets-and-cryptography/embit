@@ -5,7 +5,7 @@ if sys.implementation.name == "micropython":
 else:
     from ..util import secp256k1
 
-from .. import compact, ec, hashes
+from .. import ec, hashes
 from ..psbt import (
     InputScope,
     OutputScope,
@@ -16,8 +16,6 @@ from ..psbt import (
     skip_string,
     _validate_verify_utxos,
 )
-from collections import OrderedDict
-from io import BytesIO
 from .transaction import (
     LTransaction,
     LTransactionOutput,
