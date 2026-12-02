@@ -50,6 +50,9 @@ jobs:
       - name: Black
         run: black --check --diff src tests
 
+      - name: Ruff
+        run: ruff check src
+
   tests:
     name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
@@ -73,10 +76,6 @@ jobs:
 
       - name: Install package
         run: python -m pip install --no-deps -e .
-
-      # TODO: Re-enable Ruff once the repository has a committed lint baseline or
-      # focused cleanup for existing violations. Ruff remains configured and
-      # installed so local cleanup can continue without blocking CI.
 
       - name: Tests
         run: pytest
