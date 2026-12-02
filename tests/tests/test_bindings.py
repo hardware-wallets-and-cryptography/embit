@@ -242,3 +242,26 @@ class BindingsTest(TestCase):
             pub = ctypes_secp256k1.ecdsa_recover(sig + bytes([i]), msg)
             pub2 = py_secp256k1.ecdsa_recover(sig + bytes([i]), msg)
             self.assertEqual(pub, pub2)
+
+    @skip_unless_backend(
+        _RECOVERY_AVAILABLE,
+        "ctypes backend missing recovery symbols; skipping parity checks",
+    )
+    def test_recovery_ids_are_checked(self):
+        # libsecp256k1 takes the recovery ids 0 to 3: its illegal argument
+        # callback aborted the process for others, and recovering used the
+        # last two bits of a larger id. The pure-Python backend accepted 4.
+        msg, secret = b"2" * 32, b"1" * 32
+        for secp256k1 in (ctypes_secp256k1, py_secp256k1):
+            sig = secp256k1.ecdsa_sign_recoverable(msg, secret)
+            compact, recid = secp256k1.ecdsa_recoverable_signature_serialize_compact(
+                sig
+            )
+            parsed = secp256k1.ecdsa_recoverable_signature_parse_compact(compact, recid)
+            self.assertEqual(parsed, sig)
+            for bad in (-1, 4, 5, 255):
+                with self.assertRaises(ValueError):
+                    secp256k1.ecdsa_recoverable_signature_parse_compact(compact, bad)
+            for bad in (4, 5, 255):
+                with self.assertRaises(ValueError):
+                    secp256k1.ecdsa_recover(sig[:64] + bytes([bad]), msg)
