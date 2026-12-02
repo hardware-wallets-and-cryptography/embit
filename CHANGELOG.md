@@ -287,6 +287,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as a 32-bit C `int`. Shared secrets were not affected, as libsecp256k1 reads
   the context only to report illegal arguments. The hash function argument is
   declared as a pointer now.
+- The ctypes backend's `pedersen_blind_generator_blind_sum()` gave
+  libsecp256k1 the caller's last value blinding factor to write the result
+  over: `bytes()` of a `bytes` object is that object, not the copy the binding
+  meant to pass. The caller's object changed in place, even a constant such as
+  `b"\x00" * 32`, and 32 bytes were written into a shorter one. A PSET with an
+  output asset that isn't 32 bytes made `PSET.blind()` overwrite an input's
+  blinding factor, or its own zero constant for every later call. The result
+  is written into a buffer of the binding's own now.
 
 ## [0.8.2] - 2026-08-08
 
