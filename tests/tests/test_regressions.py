@@ -23,6 +23,7 @@ from embit.script import Witness
 from embit.transaction import Transaction, TransactionInput
 from embit.script import address_to_scriptpubkey
 from embit.slip39 import Share, ShareSet, rs1024_create_checksum
+from embit.util import secp256k1
 from embit.wordlists.slip39 import SLIP39_WORDS
 
 XPUB = (
@@ -115,6 +116,35 @@ class RegressionTest(TestCase):
                 ec.PublicKey.parse(sec)
         with self.assertRaises(ec.ECError):
             ec.PublicKey.from_xonly(over)
+
+    def test_largest_low_s_is_valid(self):
+        """BIP146 and libsecp256k1 take an S of up to (n - 1) / 2, inclusive, as
+        low. The pure-Python backend compared with >=: it refused that S when
+        parsing and verifying, and normalizing negated it into a high S."""
+        n = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+        msg = bytes(range(32))
+        z = int.from_bytes(msg, "big")
+        k = 3
+        nonce = ec.PrivateKey(k.to_bytes(32, "big")).get_public_key()
+        r = int.from_bytes(nonce.xonly(), "big") % n
+        for s, low in (((n - 1) // 2, True), ((n + 1) // 2, False)):
+            # the key whose signature of msg with nonce k has this S
+            d = (s * k - z) * pow(r, n - 2, n) % n
+            pub = ec.PrivateKey(d.to_bytes(32, "big")).get_public_key()
+            # r = x(3G) has its top bit set, so DER puts a zero byte before it
+            r_der = b"\x02\x21\x00" + r.to_bytes(32, "big")
+            der = b"\x30\x45" + r_der + b"\x02\x20" + s.to_bytes(32, "big")
+            try:
+                sig = ec.Signature.parse(der)
+            except ValueError:
+                # high S: the pure-Python backend refuses it when parsing
+                self.assertFalse(low)
+                continue
+            self.assertEqual(pub.verify(sig, msg), low)
+            if low:
+                self.assertEqual(sig.serialize(), der)
+                normalized = secp256k1.ecdsa_signature_normalize(sig._sig)
+                self.assertEqual(normalized, sig._sig)
 
     def test_base58_address_prefix_and_length(self):
         """D8: unknown prefixes returned None, any payload length went into

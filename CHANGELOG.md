@@ -302,6 +302,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   end. `PSET.blind()` reached the first case with a PSET whose blinding
   outputs' assets aren't 32 bytes, and the last with a short input blinding
   factor. These raise `ValueError` now, as do longer factors and empty lists.
+- On the pure-Python backend, an ECDSA signature whose S is (n - 1) / 2, the
+  largest S that BIP146 and libsecp256k1 count as low, was treated as high:
+  `ec.Signature.parse()` raised `ValueError` for it, `PublicKey.verify()`
+  returned False for a valid one, and `ecdsa_signature_normalize()` turned it
+  into a high S. Only an S above (n - 1) / 2 counts as high now.
 
 ## [0.8.2] - 2026-08-08
 
