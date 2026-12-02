@@ -281,6 +281,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `network` argument instead of the detected network. It now returns the
   default version of the main network, as for any other path it can't
   classify.
+- The ctypes backend never set the argument types of `secp256k1_ecdh()`: its
+  list named `CFUNCTYPE`, which is not a ctypes type, and the `TypeError`
+  from assigning it was ignored, so ctypes passed the 64-bit context pointer
+  as a 32-bit C `int`. Shared secrets were not affected, as libsecp256k1 reads
+  the context only to report illegal arguments. The hash function argument is
+  declared as a pointer now.
 
 ## [0.8.2] - 2026-08-08
 
