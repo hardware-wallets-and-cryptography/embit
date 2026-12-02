@@ -547,7 +547,8 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
     except Exception:  # noqa: S110
         pass
 
-    secp256k1.ctx = secp256k1.secp256k1_context_create(flags)
+    # ctypes library objects take new attributes, but typeshed declares none on CDLL
+    secp256k1.ctx = secp256k1.secp256k1_context_create(flags)  # type: ignore[attr-defined]
 
     secp256k1.secp256k1_context_randomize(secp256k1.ctx, os.urandom(32))
 
