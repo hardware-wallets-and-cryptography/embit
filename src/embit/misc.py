@@ -2,15 +2,18 @@
 
 import sys
 
-# implementation-specific functions and libraries:
-if sys.implementation.name == "micropython":
+# mypy reads `if TYPE_CHECKING:` as true; CPython and MicroPython never do
+TYPE_CHECKING = False
+
+# implementation-specific functions and libraries (mypy checks the CPython ones):
+if not TYPE_CHECKING and sys.implementation.name == "micropython":
     from micropython import const
     import secp256k1
 else:
     # ec, bip32 and liquid.descriptor import the backend from here
     from .util import secp256k1 as secp256k1
 
-    def const(x):
+    def const(x: int) -> int:
         return x
 
 
@@ -19,14 +22,17 @@ try:
     from os import urandom as urandom
 except ImportError:
     # otherwise - try reading from /dev/urandom
-    def urandom(n: int) -> bytes:
+    def _urandom(n: int) -> bytes:
         with open("/dev/urandom", "rb") as f:
             return f.read(n)
+
+    urandom = _urandom
 
 
 def getrandbits(k: int) -> int:
     b = urandom(k // 8 + 1)
-    return int.from_bytes(b, "big") % (2**k)
+    modulus = 2**k  # type: int
+    return int.from_bytes(b, "big") % modulus
 
 
 def secure_randint(vmin: int, vmax: int) -> int:
