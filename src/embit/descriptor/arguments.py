@@ -7,7 +7,7 @@ from ..misc import read_until
 
 
 class KeyOrigin:
-    def __init__(self, fingerprint: bytes, derivation: list):
+    def __init__(self, fingerprint: bytes, derivation: list[int]):
         self.fingerprint = fingerprint
         self.derivation = derivation
 
@@ -72,7 +72,7 @@ class AllowedDerivation(DescriptorBase):
         arr = self.fill(None, branch_index)
         return type(self)(arr)
 
-    def check_derivation(self, derivation: list):
+    def check_derivation(self, derivation: list[int]):
         if len(derivation) != len(self.indexes):
             return None
         branch_idx = 0  # default branch if no branches in descriptor
@@ -434,8 +434,9 @@ class Key(DescriptorBase):
 
 
 class KeyHash(Key):
+    # "k" stays: Key.parse_key() calls it "key", and renaming would change the API
     @classmethod
-    def parse_key(cls, k: bytes, *args, **kwargs):
+    def parse_key(cls, k: bytes, *args, **kwargs):  # type: ignore[override]
         # convert to string
         kd = k.decode()
         # raw 20-byte hash
