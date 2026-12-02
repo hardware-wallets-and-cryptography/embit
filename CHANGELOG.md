@@ -329,6 +329,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at infinity, where libsecp256k1 refuses them. BIP32 child derivation, which
   adds with them, could return keys BIP32 calls invalid instead of raising, as
   it does on libsecp256k1. They raise `ValueError` now.
+- The ctypes backend never set the argument types of
+  `secp256k1_ecdsa_signature_normalize()`, so ctypes passed the 64-bit context
+  pointer as a 32-bit C `int`. `ecdsa_signature_normalize()` results were not
+  affected, as libsecp256k1 reads the context there only to report illegal
+  arguments. Its argument types are declared now.
 
 ## [0.8.2] - 2026-08-08
 
