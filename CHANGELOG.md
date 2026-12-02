@@ -295,6 +295,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   output asset that isn't 32 bytes made `PSET.blind()` overwrite an input's
   blinding factor, or its own zero constant for every later call. The result
   is written into a buffer of the binding's own now.
+- The ctypes backend's `pedersen_blind_generator_blind_sum()` passed its
+  arguments to libsecp256k1 unchecked: a `num_inputs` not below the number of
+  values made libsecp256k1 abort the process, fewer blinding factors than
+  values crashed it, and factors shorter than 32 bytes were read past their
+  end. `PSET.blind()` reached the first case with a PSET whose blinding
+  outputs' assets aren't 32 bytes, and the last with a short input blinding
+  factor. These raise `ValueError` now, as do longer factors and empty lists.
 
 ## [0.8.2] - 2026-08-08
 
