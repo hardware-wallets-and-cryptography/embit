@@ -316,6 +316,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   libsecp256k1 a 1-byte buffer for the recovery id, which libsecp256k1 writes
   as a C `int`: every call wrote past the buffer, and the id read back was
   right only on little-endian hosts. It is returned through an `int` now.
+- On the pure-Python backend, `ec_privkey_add()` and `ec_pubkey_add()` reduced
+  a tweak of n or more mod n, `ec_privkey_add()` accepted an invalid secret
+  and returned the secret 0, and `ec_pubkey_add()` returned None for the point
+  at infinity, where libsecp256k1 refuses them. BIP32 child derivation, which
+  adds with them, could return keys BIP32 calls invalid instead of raising, as
+  it does on libsecp256k1. They raise `ValueError` now.
 
 ## [0.8.2] - 2026-08-08
 
