@@ -300,3 +300,15 @@ class BindingsTest(TestCase):
                 ctypes_secp256k1.ecdsa_recoverable_signature_serialize_compact(rsig),
                 (compact, recid),
             )
+
+    def test_negating_an_invalid_secret(self):
+        # libsecp256k1 refuses to negate a secret of 0 or n or more. The ctypes
+        # backend ignored that and returned the secret 0; the pure-Python
+        # backend returned n or 0, or raised OverflowError.
+        n = SECP256K1_ORDER
+        for secp256k1 in (ctypes_secp256k1, py_secp256k1):
+            negated = secp256k1.ec_privkey_negate((1).to_bytes(32, "big"))
+            self.assertEqual(negated, (n - 1).to_bytes(32, "big"))
+            for secret in (0, n, n + 1, 2**256 - 1):
+                with self.assertRaises(ValueError):
+                    secp256k1.ec_privkey_negate(secret.to_bytes(32, "big"))

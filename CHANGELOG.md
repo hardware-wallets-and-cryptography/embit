@@ -334,6 +334,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pointer as a 32-bit C `int`. `ecdsa_signature_normalize()` results were not
   affected, as libsecp256k1 reads the context there only to report illegal
   arguments. Its argument types are declared now.
+- `ec_privkey_negate()` of a secret of 0 or n or more returned the secret 0
+  on the ctypes backend, which ignored libsecp256k1's refusal, and n or 0 on
+  the pure-Python backend, which raised `OverflowError` above n. Both raise
+  `ValueError` now.
 
 ## [0.8.2] - 2026-08-08
 

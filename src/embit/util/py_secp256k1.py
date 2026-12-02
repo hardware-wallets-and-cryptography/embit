@@ -200,6 +200,9 @@ def ec_privkey_negate(secret, context=None):
     if len(secret) != 32:
         raise ValueError("Secret should be 32 bytes long")
     s = int.from_bytes(secret, "big")
+    # as libsecp256k1, only a valid secret
+    if not 0 < s < _key.SECP256K1_ORDER:
+        raise ValueError("Failed to negate the secret")
     s2 = _key.SECP256K1_ORDER - s
     return s2.to_bytes(32, "big")
 
