@@ -138,8 +138,8 @@ class GlobalLTransactionView(GlobalTransactionView):
         c = self.stream.read(1)
         if c != b"\x00":
             self.stream.seek(32, 1)  # ecdh_pubkey
-        l = compact.read_size(self.stream)
-        self.stream.seek(l, 1)  # scriptpubkey
+        size = compact.read_size(self.stream)
+        self.stream.seek(size, 1)  # scriptpubkey
 
     def vout(self, i):
         if i < 0 or i >= self.num_vout:
@@ -228,11 +228,11 @@ class PSETView(PSBTView):
             self._hash_issuances = h.digest()
         return self._hash_issuances
 
-    def _hash_to(self, h, l):
-        while l > 32:
+    def _hash_to(self, h, size):
+        while size > 32:
             h.update(self.stream.read(32))
-            l -= 32
-        h.update(self.stream.read(l))
+            size -= 32
+        h.update(self.stream.read(size))
 
     def hash_rangeproofs(self):
         if self._hash_rangeproofs is None:
@@ -250,9 +250,9 @@ class PSETView(PSBTView):
                 if not rangeproof_offset:
                     h.update(b"\x00")
                 else:
-                    l = compact.read_size(self.stream)
-                    h.update(compact.to_bytes(l))
-                    self._hash_to(h, l)
+                    size = compact.read_size(self.stream)
+                    h.update(compact.to_bytes(size))
+                    self._hash_to(h, size)
 
                 self.stream.seek(off)
                 surj_proof_offset = self.seek_to_value(
@@ -266,9 +266,9 @@ class PSETView(PSBTView):
                 if not surj_proof_offset:
                     h.update(b"\x00")
                 else:
-                    l = compact.read_size(self.stream)
-                    h.update(compact.to_bytes(l))
-                    self._hash_to(h, l)
+                    size = compact.read_size(self.stream)
+                    h.update(compact.to_bytes(size))
+                    self._hash_to(h, size)
             self._hash_rangeproofs = h.digest()
         return self._hash_rangeproofs
 

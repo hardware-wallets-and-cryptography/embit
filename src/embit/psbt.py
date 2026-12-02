@@ -117,17 +117,17 @@ def ser_string(stream, s: bytes) -> int:
 
 
 def read_string(stream) -> bytes:
-    l = compact.read_size(stream)
-    s = stream.read(l)
-    if len(s) != l:
-        raise PSBTError("Failed to read %d bytes" % l)
+    size = compact.read_size(stream)
+    s = stream.read(size)
+    if len(s) != size:
+        raise PSBTError("Failed to read %d bytes" % size)
     return s
 
 
 def skip_string(stream) -> int:
-    l = compact.read_size(stream)
-    stream.seek(l, 1)
-    return len(compact.to_bytes(l)) + l
+    size = compact.read_size(stream)
+    stream.seek(size, 1)
+    return len(compact.to_bytes(size)) + size
 
 
 # nLockTime values below this are block heights, the others Unix timestamps
