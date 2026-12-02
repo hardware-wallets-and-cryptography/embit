@@ -87,7 +87,8 @@ def unblind(
     script_pubkey,
     message_length=64,
 ) -> tuple:
-    """Unblinds a range proof and returns value, asset, value blinding factor, asset blinding factor, extra data, min and max values"""
+    """Unblinds a range proof and returns value, asset, value blinding factor,
+    asset blinding factor, extra data, min and max values"""
     if len(pubkey) not in [33, 65]:
         raise TransactionError("Invalid pubkey length")
     if len(blinding_key) != 32:
@@ -113,7 +114,8 @@ def unblind(
     abf = msg[32:64]
     extra = msg[64:]
     # vbf[:16]+vbf[16:] is an ugly copy that works both in micropython and python3
-    # not sure why rewind() changes previous values after a fresh new call, but this is a fix...
+    # not sure why rewind() changes previous values after a fresh new call,
+    # but this is a fix...
     return value, asset, vbf[:16] + vbf[16:], abf, extra, min_value, max_value
 
 
@@ -272,7 +274,8 @@ class LTransaction(Transaction):
 
     @classmethod
     def read_vout(cls, stream, idx):
-        """Returns a tuple TransactionOutput, tx_hash without storing the whole tx in memory"""
+        """Returns a tuple TransactionOutput, tx_hash without storing the whole tx
+        in memory"""
         h = hashlib.sha256()
         h.update(_read_exact(stream, 4))
         has_witness = _read_witness_flag(stream)
@@ -546,7 +549,8 @@ class LTransactionOutput(TransactionOutput):
     def unblind(self, blinding_key, message_length=64):
         """
         Unblinds the output and returns a tuple:
-        (value, asset, value_blinding_factor, asset_blinding_factor, min_value, max_value)
+        (value, asset, value_blinding_factor, asset_blinding_factor,
+        min_value, max_value)
         """
         if not self.is_blinded:
             return self.value, self.asset, None, None, None, None

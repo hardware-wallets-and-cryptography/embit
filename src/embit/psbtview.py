@@ -241,7 +241,8 @@ class GlobalTransactionView:
 
 class PSBTView:
     """
-    Constructor shouldn't be used directly. PSBTView.view(stream) should be used instead.
+    Constructor shouldn't be used directly. PSBTView.view(stream) should be used
+    instead.
     Either version should be 2 or tx_offset should be int, otherwise you get an error
     """
 
@@ -1259,10 +1260,12 @@ class PSBTView:
         self, root, sig_stream, sighash=SIGHASH.DEFAULT, verify_utxos: bool = True
     ) -> int:
         """
-        Signs psbtview with root key (HDKey or similar) and writes per-input signatures to the sig_stream.
+        Signs psbtview with root key (HDKey or similar) and writes per-input
+        signatures to the sig_stream.
         It can be either a simple BytesIO object or a file stream open for writing.
         Returns number of signatures added to PSBT.
-        Sighash kwarg is set to SIGHASH.DEFAULT, for segwit and legacy it's replaced to SIGHASH.ALL
+        Sighash kwarg is set to SIGHASH.DEFAULT, for segwit and legacy it's
+        replaced to SIGHASH.ALL
         so if PSBT is asking to sign with a different sighash this function won't sign.
         If you want to sign with sighashes provided in the PSBT - set sighash=None.
         All input UTXOs are checked before the first signature is written, as in
@@ -1301,12 +1304,14 @@ class PSBTView:
         """
         Writes PSBTView to stream.
         extra_input_streams and extra_output_streams
-        are streams with extra per-input and per-output data that should be written to stream as well.
+        are streams with extra per-input and per-output data that should be written
+        to stream as well.
         For example they can contain signatures or extra derivations.
 
         If compressed flag is used then only minimal number of fields will be writen:
         For psbtv0 it will have global tx and partial sigs for all inputs
-        For psbtv2 it will have version, tx_version, locktime, per-vin data, per-vout data and partial sigs
+        For psbtv2 it will have version, tx_version, locktime, per-vin data,
+        per-vout data and partial sigs
         """
         if compress is None:
             compress = self.compress

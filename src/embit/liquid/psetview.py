@@ -154,7 +154,8 @@ class GlobalLTransactionView(GlobalTransactionView):
 
 class PSETView(PSBTView):
     """
-    Constructor shouldn't be used directly. PSBTView.view_from(stream) should be used instead.
+    Constructor shouldn't be used directly. PSBTView.view_from(stream) should be
+    used instead.
     Either version should be 2 or tx_offset should be int, otherwise you get an error
     """
 

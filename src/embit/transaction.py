@@ -116,7 +116,8 @@ class Transaction(EmbitBase):
 
     @classmethod
     def read_vout(cls, stream, idx):
-        """Returns a tuple TransactionOutput, tx_hash without storing the whole tx in memory"""
+        """Returns a tuple TransactionOutput, tx_hash without storing the whole tx
+        in memory"""
         h = hashlib.sha256()
         h.update(_read_exact(stream, 4))
         num_vin = compact.read_size(stream)
