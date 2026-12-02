@@ -1,6 +1,8 @@
 from .. import networks
 
-const = lambda x: x
+
+def const(x):
+    return x
 
 
 def get_network(name):
