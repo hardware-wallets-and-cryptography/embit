@@ -1,32 +1,53 @@
 # embit
 
-A minimal bitcoin library for MicroPython and Python 3.10+ with a focus on embedded systems.
+A minimal Bitcoin library for MicroPython and CPython 3.10+, focused on embedded systems.
 
-Should remain minimal to fit in a microcontroller. Also easy to audit.
+Designed to stay small enough for a microcontroller and easy to audit.
 
-Examples can be found in [`examples/`](./examples) folder.
+Examples: see [`examples/`](./examples) folder.
 
 Documentation: https://embit.rocks/
 
-Support the project: `bc1qd4flfrxjctls9ya244u39hd67pcprhvka723gv`
+Support original project maintainer: `bc1qd4flfrxjctls9ya244u39hd67pcprhvka723gv`
 
-# Requirements
+## Requirements
 
-## MicroPython
+Which interpreter you need depends on where embit runs:
 
-Requires a custom MicroPython build with extended [`hashlib`](https://github.com/diybitcoinhardware/f469-disco/tree/master/usermods/uhashlib) module and [`secp256k1`](https://github.com/diybitcoinhardware/secp256k1-embedded) bindings.
+| Task                                                                                         | Interpreter                                                           |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Use embit in a desktop or server app                                                         | CPython 3.10+                                                         |
+| Develop embit: `pytest`, Black, ruff, mypy, packaging                                        | CPython 3.10+ (3.10 matches CI lint jobs)                             |
+| Run embit on a hardware wallet board                                                         | MicroPython (custom firmware build needed)                            |
+| Test firmware code on a computer without the board (f469-disco `make test`, `make simulate`) | MicroPython Unix port                                                 |
+| Build or flash the firmware (f469-disco)                                                     | CPython (build and flashing tools only; embit itself is not imported) |
 
-To install copy the content of `embit` folder to the board. To save some space you can remove files `embit/util/ctypes_secp256k1.py` and `embit/util/pyhashlib.py` - they are used only in CPython.
+### CPython (Python 3)
 
-## Python 3
+Set up and activate a virtual environment.
 
-To install run `pip3 install embit`.
+Create the virtual environment (if one does not already exist):
 
-To install in development mode (editable) clone and run `pip3 install -e .` from the root folder.
+```sh
+uv venv
+```
+
+Activate the environment:
+
+```sh
+source .venv/bin/activate
+```
+
+Install embit from PyPI:
+
+```sh
+uv pip install embit
+```
 
 PyPI artifacts are pure Python and do not bundle prebuilt `libsecp256k1` binaries.
-If a compatible system `libsecp256k1` is installed, `embit` can use the ctypes backend.
-If no compatible system library is available, `embit` automatically falls back to the pure Python implementation.
+If a compatible system `libsecp256k1` is installed, embit uses it through the ctypes backend, which is faster.
+Otherwise embit falls back to the pure-Python implementation, which is slower but works the same.
+
 ctypes library discovery order is:
 
 1. `secp256k1/secp256k1-zkp/.libs` (repo-local build outputs)
@@ -34,25 +55,42 @@ ctypes library discovery order is:
 3. system loader (`secp256k1`)
 4. `src/embit/util/prebuilt/*` (compatibility-only path; no binaries are shipped in package artifacts)
 
-To build and install `libsecp256k1` locally, see: [Building secp256k1 for `embit`](/secp256k1/README.md).
+To build and install `libsecp256k1` locally, see: [Building secp256k1 for embit](./secp256k1/README.md).
 
+For the local checkout and development tools, see [Development](#development).
+
+### MicroPython
+
+The Python 3.10+ requirement applies only to CPython. MicroPython has its own requirements.
+
+The board must run a custom MicroPython firmware with two C modules built in:
+
+- extended [`hashlib`](https://github.com/hardware-wallets-and-cryptography/f469-disco/tree/master/usermods/uhashlib) (the `uhashlib` usermod)
+- [`secp256k1`](https://github.com/hardware-wallets-and-cryptography/diybitcoinhardware--secp256k1-embedded) bindings
+
+Stock MicroPython firmware will not work.
+
+To install embit, copy the `src/embit` folder (`.py` files) to the board's filesystem. You can leave out `embit/util/` to save space. It holds CPython-only backends: the ctypes and pure-Python `secp256k1`, and the pure-Python RIPEMD-160. On MicroPython, embit uses the C modules instead.
 
 ## Using non-English BIP39 wordlists
-[BIP39](https://github.com/bitcoin/bips/blob/master/bip-0039/bip-0039-wordlists.md) defines wordlists for:
-* English
-* Japanese
-* Korean
-* Spanish
-* Chinese (Simplified)
-* Chinese (Traditional)
-* French
-* Italian
-* Czech
-* Portuguese
 
-`embit` assumes English and does not include the other wordlists in order to keep this as slim as possible.
+[BIP39](https://github.com/bitcoin/bips/blob/master/bip-0039/bip-0039-wordlists.md) defines wordlists for:
+
+- English
+- Japanese
+- Korean
+- Spanish
+- Chinese (Simplified)
+- Chinese (Traditional)
+- French
+- Italian
+- Czech
+- Portuguese
+
+embit assumes English and does not include the other wordlists in order to keep this as slim as possible.
 
 However, you can override this default by providing an alternate wordlist to any of the mnemonic-handling methods:
+
 ```
 spanish_wordlist = [
     "ábaco",
@@ -74,13 +112,40 @@ mnemonic_to_bytes(mnemonic, wordlist=spanish_wordlist)
 mnemonic_from_bytes(bytes_data, wordlist=spanish_wordlist)
 ```
 
+## Development
 
-# Development
+### Environment
 
-Install in developer mode with dev dependencies:
+From the repository root, set up and activate a virtual environment.
+
+Pin Python 3.10, the lowest supported version (matches the CI lint jobs):
 
 ```sh
-pip install -e .[dev]
+uv python pin 3.10
+```
+
+Create the virtual environment (if one does not already exist):
+
+```sh
+uv venv
+```
+
+Activate the environment:
+
+```sh
+source .venv/bin/activate
+```
+
+Install dependencies:
+
+```sh
+uv pip install --require-hashes -r constraints-dev.txt
+```
+
+Install embit in editable mode (required for running tests):
+
+```sh
+uv pip install --no-deps -e .
 ```
 
 Install pre-commit hook:
@@ -89,17 +154,16 @@ Install pre-commit hook:
 pre-commit install
 ```
 
-Run tests with desktop python:
+### Testing
+
+Once your virtual environment is activated, run the CPython test suite using the same command as CI:
 
 ```sh
 pytest
 ```
 
-Run tests with micropython:
-
-```sh
-cd tests
-micropython ./run_tests.py
+```
+123 passed, 17 skipped
 ```
 
 Inspect built package contents (latest wheel and sdist from `dist/`):
