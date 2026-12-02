@@ -370,6 +370,40 @@ class ParsingTest(TestCase):
             with self.assertRaises(PSBTError):
                 InputScope.read_from(BytesIO(key_value(key, sig) + b"\x00"))
 
+    def test_spent_output_index_is_checked(self):
+        # Bitcoin Core checks an input's output index against its
+        # non_witness_utxo before using it (PSBTInput::GetUTXO()). PSBT.parse()
+        # keeps the whole previous transaction, and these accessors indexed it
+        # directly: an index past its outputs raised IndexError.
+        prev = self.transaction()
+        root = HDKey.from_seed(bytes(32))
+        for vout, valid in ((0, True), (1, False), (0xFFFFFFFF, False)):
+            tx = Transaction(
+                vin=[TransactionInput(prev.txid(), vout)],
+                vout=[TransactionOutput(40, Script(b""))],
+            )
+            psbt = PSBT(tx)
+            psbt.inputs[0].non_witness_utxo = prev
+            for version in (0, 2):
+                psbt.version = version
+                parsed = PSBT.parse(psbt.serialize())
+                inp = parsed.inputs[0]
+                for access in (
+                    lambda: inp.utxo,
+                    lambda: inp.script_pubkey,
+                    lambda: inp.is_taproot,
+                    lambda: parsed.utxo(0),
+                    lambda: parsed.fee(verify_utxos=False),
+                    lambda: parsed.sign_with(root, verify_utxos=False),
+                    lambda: parsed.fee(),
+                    lambda: parsed.sign_with(root),
+                ):
+                    if valid:
+                        access()
+                        continue
+                    with self.assertRaises(PSBTError):
+                        access()
+
     def test_miniscript_nesting_is_bounded(self):
         # Every level recursed while parsing, verifying and compiling: depth
         # 1000 raised RecursionError, and far less overflows MicroPython.

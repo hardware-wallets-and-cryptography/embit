@@ -265,6 +265,24 @@ class PSBTViewTest(TestCase):
             view.sign_input(1, root, BytesIO())
         self.assertEqual(str(error.exception), "Missing non_witness_utxo")
 
+    def test_merged_scope_replaces_a_short_previous_transaction(self):
+        # The scan records an input whose output index is past the outputs of
+        # its previous transaction as invalid and without a UTXO, like any bad
+        # proof, so a merged scope with the right transaction can still sign.
+        root, honest, _ = _fee_attack_fixture()
+        request = PSBT.parse(honest.serialize())
+        request.inputs[0].witness_utxo = None
+        request.inputs[0].non_witness_utxo = Transaction(
+            vin=[TransactionInput(bytes(32), 0)], vout=[]
+        )
+        raw = request.serialize()
+        extra = InputScope(vin=honest.inputs[0].vin)
+        extra.non_witness_utxo = honest.inputs[0].non_witness_utxo
+        view = PSBTView.view(BytesIO(raw))
+        self.assertEqual(view.sign_input(0, root, BytesIO(), extra_scope_data=extra), 1)
+        with self.assertRaises(PSBTError):
+            PSBTView.view(BytesIO(raw)).sign_input(0, root, BytesIO())
+
     def test_sign_with_rechecks_each_input_it_signs(self):
         """Data re-read for signing is checked again, not trusted from the scan."""
         root, honest, _ = _fee_attack_fixture()

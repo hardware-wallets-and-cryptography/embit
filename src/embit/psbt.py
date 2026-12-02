@@ -384,10 +384,15 @@ class InputScope(PSBTScope):
         return (
             self._utxo
             or self.witness_utxo
-            or (
-                self.non_witness_utxo.vout[self.vout] if self.non_witness_utxo else None
-            )
+            or (self._spent_output() if self.non_witness_utxo else None)
         )
+
+    def _spent_output(self):
+        """The output of non_witness_utxo that this input spends"""
+        # as Bitcoin Core's PSBTInput::GetUTXO(), check the index first
+        if self.vout is None or not 0 <= self.vout < len(self.non_witness_utxo.vout):
+            raise PSBTError("Previous output index out of range")
+        return self.non_witness_utxo.vout[self.vout]
 
     @property
     def script_pubkey(self):
@@ -973,10 +978,7 @@ class PSBT(EmbitBase):
             return self.inputs[i].utxo
         if not (self.inputs[i].witness_utxo or self.inputs[i].non_witness_utxo):
             raise PSBTError("Missing previous utxo on input %d" % i)
-        return (
-            self.inputs[i].witness_utxo
-            or self.inputs[i].non_witness_utxo.vout[self.inputs[i].vout]
-        )
+        return self.inputs[i].witness_utxo or self.inputs[i]._spent_output()
 
     def _verify_utxos(self, sighash=None):
         """Check input UTXOs before fee approval or signing.
