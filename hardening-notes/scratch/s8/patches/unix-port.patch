@@ -1,0 +1,32 @@
+diff --git a/ports/unix/main.c b/ports/unix/main.c
+index fd62894..2743d6d 100644
+--- a/ports/unix/main.c
++++ b/ports/unix/main.c
+@@ -441,7 +441,10 @@ MP_NOINLINE int main_(int argc, char **argv) {
+     signal(SIGPIPE, SIG_IGN);
+     #endif
+ 
+-    mp_stack_set_limit(40000 * (BYTES_PER_WORD / 4));
++    #ifndef UNIX_STACK_LIMIT
++    #define UNIX_STACK_LIMIT (40000 * (BYTES_PER_WORD / 4))
++    #endif
++    mp_stack_set_limit(UNIX_STACK_LIMIT);
+ 
+     pre_process_options(argc, argv);
+ 
+diff --git a/ports/unix/mpconfigport.h b/ports/unix/mpconfigport.h
+index 3ffe618..ffa2851 100644
+--- a/ports/unix/mpconfigport.h
++++ b/ports/unix/mpconfigport.h
+@@ -319,11 +319,8 @@ void mp_unix_mark_exec(void);
+ 
+ #define MP_STATE_PORT MP_STATE_VM
+ 
+-#include "lvgl/src/lv_misc/lv_gc.h"
+ 
+ #define MICROPY_PORT_ROOT_POINTERS \
+-    LV_ROOTS \
+-    void *mp_lv_user_data; \
+     const char *readline_hist[50]; \
+     void *mmap_region_head; \
+ 
