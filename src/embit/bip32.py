@@ -19,7 +19,7 @@ class HDKey(EmbitKey):
 
     def __init__(
         self,
-        key: EmbitKey,  # more specifically, PrivateKey or PublicKey
+        key: ec.PrivateKey | ec.PublicKey,
         chain_code: bytes,
         version=None,
         depth: int = 0,
@@ -74,14 +74,14 @@ class HDKey(EmbitKey):
 
     @property
     def secret(self):
-        if not self.is_private:
+        if not isinstance(self.key, ec.PrivateKey):
             raise HDError("Key is not private")
         return self.key.secret
 
     def write_to(self, stream, version=None) -> int:
         if version is None:
             version = self.version
-        res = stream.write(version)
+        res = stream.write(version)  # type: int
         res += stream.write(bytes([self.depth]))
         res += stream.write(self.fingerprint)
         res += stream.write(self.child_number.to_bytes(4, "big"))
@@ -141,7 +141,7 @@ class HDKey(EmbitKey):
         return hd
 
     def to_public(self, version=None):
-        if not self.is_private:
+        if not isinstance(self.key, ec.PrivateKey):
             raise HDError("Already public")
         if version is None:
             # detect network
@@ -163,7 +163,9 @@ class HDKey(EmbitKey):
         )
 
     def get_public_key(self):
-        return self.key.get_public_key() if self.is_private else self.key
+        if isinstance(self.key, ec.PrivateKey):
+            return self.key.get_public_key()
+        return self.key
 
     def sec(self) -> bytes:
         """Returns SEC serialization of the public key"""
@@ -206,9 +208,9 @@ class HDKey(EmbitKey):
         raw = hmac.new(self.chain_code, data, digestmod="sha512").digest()
         secret = raw[:32]
         chain_code = raw[32:]
-        if self.is_private:
+        if isinstance(self.key, ec.PrivateKey):
             secret = secp256k1.ec_privkey_add(secret, self.key.serialize())
-            key = ec.PrivateKey(secret)
+            key = ec.PrivateKey(secret)  # type: ec.PrivateKey | ec.PublicKey
         else:
             # copy of internal secp256k1 point structure
             point = copy(self.key._point)
@@ -235,12 +237,12 @@ class HDKey(EmbitKey):
 
     def sign(self, msg_hash: bytes) -> ec.Signature:
         """signs a hash of the message with the private key"""
-        if not self.is_private:
+        if not isinstance(self.key, ec.PrivateKey):
             raise HDError("HD public key can't sign")
         return self.key.sign(msg_hash)
 
     def schnorr_sign(self, msg_hash):
-        if not self.is_private:
+        if not isinstance(self.key, ec.PrivateKey):
             raise HDError("HD public key can't sign")
         return self.key.schnorr_sign(msg_hash)
 
@@ -270,7 +272,8 @@ def detect_version(path, default="xprv", network=None) -> bytes:
     if isinstance(path, str):
         path = parse_path(path)
     if len(path) == 0:
-        return net[key]
+        version = net[key]  # type: bytes
+        return version
     if path[0] == HARDENED_INDEX + 84:
         key = "z" + default[1:]
     elif path[0] == HARDENED_INDEX + 49:
@@ -283,7 +286,8 @@ def detect_version(path, default="xprv", network=None) -> bytes:
                 key = "Z" + default[1:]
     if network is None and len(path) > 1 and path[1] == HARDENED_INDEX + 1:
         net = NETWORKS["test"]
-    return net[key]
+    version = net[key]
+    return version
 
 
 def _is_decimal(s: str) -> bool:
@@ -311,7 +315,7 @@ def _parse_der_item(e: str) -> int:
     return idx
 
 
-def parse_path(path: str) -> list:
+def parse_path(path: str) -> list[int]:
     """converts derivation path of the form m/44h/1'/0'/0/32 to int array"""
     arr = path.rstrip("/").split("/")
     if arr[0] == "m":
@@ -321,7 +325,7 @@ def parse_path(path: str) -> list:
     return [_parse_der_item(e) for e in arr]
 
 
-def path_to_str(path: list, fingerprint=None) -> str:
+def path_to_str(path: list[int], fingerprint=None) -> str:
     s = "m" if fingerprint is None else hexlify(fingerprint).decode()
     for el in path:
         if el >= HARDENED_INDEX:
