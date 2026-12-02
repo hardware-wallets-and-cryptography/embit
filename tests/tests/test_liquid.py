@@ -1,5 +1,5 @@
 # ruff: noqa: E501
-from unittest import TestCase, skipUnless
+from unittest import TestCase
 from embit.util import secp256k1
 from binascii import unhexlify
 from embit.liquid.pset import PSET
@@ -14,6 +14,7 @@ from embit.bip32 import HDKey
 from embit.ec import PrivateKey
 from embit.hashes import tagged_hash
 from io import BytesIO
+from .backend import skip_unless_backend
 
 
 class LiquidCompatibilityTest(TestCase):
@@ -77,7 +78,7 @@ if not _LIQUID_AVAILABLE:
     )
 
 
-@skipUnless(
+@skip_unless_backend(
     _LIQUID_AVAILABLE,
     "Liquid/ZKP backend unavailable; pure-Python fallback in use",
 )

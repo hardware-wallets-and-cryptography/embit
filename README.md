@@ -142,6 +142,16 @@ sets another number and `EMBIT_FUZZ_SEED` another deterministic run:
 EMBIT_FUZZ_ITERS=200000 pytest tests/tests/test_fuzz.py
 ```
 
+Tests of the libsecp256k1 backend (the ctypes bindings, ECDH, Liquid and
+threading) skip when no library loads, and the rest of the suite runs on the
+pure-Python backend. With `EMBIT_REQUIRE_BACKEND=1` they fail instead, so a run
+meant to test the library can't pass without it (to build and install it, see
+[Building secp256k1 for `embit`](/secp256k1/README.md)):
+
+```sh
+EMBIT_REQUIRE_BACKEND=1 pytest -rs
+```
+
 Run the tests with MicroPython (requires the custom MicroPython build described
 above):
 
