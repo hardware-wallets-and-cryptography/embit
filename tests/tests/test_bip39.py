@@ -276,3 +276,27 @@ class Bip39Test(TestCase):
                 ),
                 mnemonic,
             )
+
+    def test_mnemonic_and_passphrase_are_not_normalized(self):
+        # BIP39 hashes the mnemonic and "mnemonic" + passphrase in UTF-8
+        # NFKD; embit hashes them as given (MicroPython has no unicodedata),
+        # so the composed and decomposed forms of one string give two seeds.
+        # Normalizing would change existing seeds: this pins the current
+        # behavior until that is decided.
+        composed = "ni\u00f1o caf\u00e9"
+        decomposed = "nin\u0303o cafe\u0301"  # its NFKD form
+        mnemonic = VECTORS[0][1]
+        self.assertNotEqual(
+            mnemonic_to_seed(mnemonic, password=composed),
+            mnemonic_to_seed(mnemonic, password=decomposed),
+        )
+        # a mnemonic that isn't checked against a wordlist
+        self.assertNotEqual(
+            mnemonic_to_seed(composed, wordlist=None),
+            mnemonic_to_seed(decomposed, wordlist=None),
+        )
+        try:
+            from unicodedata import normalize
+        except ImportError:  # MicroPython
+            return
+        self.assertEqual(normalize("NFKD", composed), decomposed)
