@@ -279,7 +279,7 @@ class LTransaction(Transaction):
         h.update(b"\x00")
         num_vin = compact.read_size(stream)
         h.update(compact.to_bytes(num_vin))
-        for i in range(num_vin):
+        for _ in range(num_vin):
             txin = LTransactionInput.read_from(stream)
             h.update(txin.serialize())
         num_vout = compact.read_size(stream)
@@ -297,10 +297,10 @@ class LTransaction(Transaction):
         h.update(_read_exact(stream, 4))
         if has_witness:
             empty = True
-            for i in range(num_vin):
+            for _ in range(num_vin):
                 if not TxInWitness.read_from(stream).is_empty:
                     empty = False
-            for i in range(num_vout):
+            for _ in range(num_vout):
                 if not TxOutWitness.read_from(stream).is_empty:
                     empty = False
             # the witness flag must come with a witness, as in Elements
@@ -314,11 +314,11 @@ class LTransaction(Transaction):
         has_witness = _read_witness_flag(stream)
         num_vin = compact.read_size(stream)
         vin = []
-        for i in range(num_vin):
+        for _ in range(num_vin):
             vin.append(LTransactionInput.read_from(stream))
         num_vout = compact.read_size(stream)
         vout = []
-        for i in range(num_vout):
+        for _ in range(num_vout):
             vout.append(LTransactionOutput.read_from(stream))
         locktime = int.from_bytes(_read_exact(stream, 4), "little")
         # something more
