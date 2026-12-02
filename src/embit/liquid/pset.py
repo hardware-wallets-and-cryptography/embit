@@ -5,9 +5,17 @@ if sys.implementation.name == "micropython":
 else:
     from ..util import secp256k1
 
-from .. import compact, hashes
-from ..psbt import *
-from ..psbt import _validate_verify_utxos
+from .. import compact, ec, hashes
+from ..psbt import (
+    InputScope,
+    OutputScope,
+    PSBT,
+    PSBTError,
+    read_string,
+    ser_string,
+    skip_string,
+    _validate_verify_utxos,
+)
 from collections import OrderedDict
 from io import BytesIO
 from .transaction import (
@@ -24,6 +32,22 @@ from .transaction import (
 )
 from . import slip77
 import hashlib, gc
+
+# Names that `from ..psbt import *` used to bring in: they stay importable
+# from this module.
+from ..base import EmbitBase as EmbitBase, EmbitError as EmbitError
+from ..psbt import (
+    CompressMode as CompressMode,
+    DerivationPath as DerivationPath,
+    PSBTScope as PSBTScope,
+)
+from ..script import Script as Script, Witness as Witness
+from ..transaction import (
+    SIGHASH as SIGHASH,
+    Transaction as Transaction,
+    TransactionInput as TransactionInput,
+    TransactionOutput as TransactionOutput,
+)
 
 
 def _read_int(value, size):

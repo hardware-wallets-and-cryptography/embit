@@ -170,6 +170,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   DER signature followed by a defined sighash type, as Bitcoin Core requires.
   Any value was accepted. Signatures with a high S value still parse, as in
   Core.
+- `embit.liquid.pset`, `embit.liquid.psetview` and `embit.liquid.transaction`
+  import names explicitly instead of with `*`. Every embit class, function and
+  constant that was importable from them still is (for example `ser_string`
+  from `embit.liquid.psetview`), but the standard library helpers and modules
+  that the star imports passed on are not: `hexlify`, `unhexlify`,
+  `a2b_base64`, `b2a_base64`, `bip32` and `script` from `embit.liquid.pset`
+  and `embit.liquid.psetview`, and also `BytesIO`, `OrderedDict`, `gc`, `sys`,
+  `ec`, `hashes`, `secp256k1` and `slip77` from `embit.liquid.psetview`.
+  Import them from their own modules.
 
 ### Fixed
 
