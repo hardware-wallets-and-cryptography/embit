@@ -180,6 +180,19 @@ class RegressionTest(TestCase):
                 secp256k1.ecdsa_signature_parse_der(der)
             self.assertFalse(point.verify_ecdsa(der, bytes(32)))
 
+    def test_compact_signature_range(self):
+        """libsecp256k1 refuses a compact signature whose R or S is n or more,
+        and takes 0. The pure-Python backend took any 64 bytes."""
+        n = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+        for r, s in ((n, 1), (1, n), (2**256 - 1, 1), (1, 2**256 - 1)):
+            compact = r.to_bytes(32, "big") + s.to_bytes(32, "big")
+            with self.assertRaises(ValueError):
+                secp256k1.ecdsa_signature_parse_compact(compact)
+        for r, s in ((n - 1, n - 1), (0, 0)):
+            compact = r.to_bytes(32, "big") + s.to_bytes(32, "big")
+            sig = secp256k1.ecdsa_signature_parse_compact(compact)
+            self.assertEqual(secp256k1.ecdsa_signature_serialize_compact(sig), compact)
+
     def test_base58_address_prefix_and_length(self):
         """D8: unknown prefixes returned None, any payload length went into
         the script."""
