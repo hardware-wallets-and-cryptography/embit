@@ -289,13 +289,13 @@ class PSBTView:
         self._hash_sequence = None
         self._hash_outputs = None
         # per-input results of _scan_inputs()
-        self._input_utxos = None
-        self._input_facts = None
-        # results of _pin_outputs()
+        self._input_utxos = None  # type: list[tuple[int, Script] | None] | None
+        self._input_facts = None  # type: bytearray | None
+        # results of _pin_outputs(); _output_digests marks the pass as done
         self._output_digests = None
-        self._output_total = None
+        self._output_total = 0
         # result of _pin_inputs(), with _hash_prevouts and _hash_sequence
-        self._input_pins = None
+        self._input_pins = None  # type: bytearray | None
 
     @classmethod
     def view(cls, stream, offset=None, compress=CompressMode.KEEP_ALL):
@@ -465,19 +465,20 @@ class PSBTView:
         sighashes. With verify=True it also verifies every previous transaction
         that is present and records the facts _verify_inputs() needs. Like
         signing, this relies on the stream not changing afterwards;
-        clear_cache() forces a new scan.
+        clear_cache() forces a new scan. Returns the recorded amounts and
+        scriptPubKeys.
         """
         if self._input_utxos is not None and (
             not verify or self._input_facts is not None
         ):
-            return
-        utxos = []
+            return self._input_utxos
+        utxos = []  # type: list[tuple[int, Script] | None]
         # every scope is read before anything is allocated per declared input
         self._pin_inputs()
         facts = bytearray(self.num_inputs) if verify else None
         for i in range(self.num_inputs):
             inp = self.input(i)
-            if verify:
+            if facts is not None:
                 try:
                     if inp.verify(ignore_missing=True):
                         facts[i] |= self._FACT_VERIFIED
@@ -499,6 +500,7 @@ class PSBTView:
         self._input_utxos = utxos
         if verify:
             self._input_facts = facts
+        return utxos
 
     def _verify_inputs(
         self, input_index=None, input_scope=None, sighash=None, strict=False
@@ -511,7 +513,11 @@ class PSBTView:
         fee() reported, unless the scan found that input invalid. With
         strict=True every previous transaction must be present.
         """
-        self._scan_inputs(verify=True)
+        utxos = self._scan_inputs(verify=True)
+        facts = self._input_facts
+        if facts is None:
+            # set by the scan above; refuse rather than skip the checks
+            raise PSBTError("Inputs were not verified")
         if sighash is None:
             need = self._FACT_P2TR_OWN
         elif sighash & SIGHASH.ANYONECANPAY:
@@ -520,7 +526,7 @@ class PSBTView:
             need = self._FACT_P2TR
         missing = False
         committed = self._WITNESS_ONLY_TAPROOT and not strict
-        for i, fact in enumerate(self._input_facts):
+        for i, fact in enumerate(facts):
             if input_scope is not None and i == input_index:
                 vin = self.vin(i)
                 if input_scope.txid != vin.txid or input_scope.vout != vin.vout:
@@ -529,7 +535,7 @@ class PSBTView:
                 commits = _commits_to_all_amounts(input_scope, sighash)
                 # Unverified Taproot amounts are only bound by the signature,
                 # so a re-read or merged UTXO must equal the one fee() used.
-                scanned = self._input_utxos[i]
+                scanned = utxos[i]
                 if scanned is not None and not (fact & self._FACT_INVALID):
                     utxo = input_scope.utxo
                     if (
@@ -544,7 +550,7 @@ class PSBTView:
                     self.input(i).verify(ignore_missing=True)
                     raise PSBTError("Input %d changed after it was checked" % i)
                 verified = fact & self._FACT_VERIFIED
-                commits = fact & need
+                commits = bool(fact & need)
             missing = missing or not verified
             committed = committed and bool(commits)
         if missing and not committed:
@@ -567,10 +573,10 @@ class PSBTView:
         _validate_verify_utxos(verify_utxos)
         if verify_utxos:
             self._verify_inputs()
-        else:
-            self._scan_inputs(verify=False)
+        # the amounts _verify_inputs() checked, from the same scan
+        utxos = self._scan_inputs(verify=False)
         total = 0
-        for i, utxo in enumerate(self._input_utxos):
+        for i, utxo in enumerate(utxos):
             if utxo is None:
                 raise PSBTError("Missing previous utxo on input %d" % i)
             total += utxo[0]
@@ -622,7 +628,7 @@ class PSBTView:
         clear_cache() forces a new pass.
         """
         if self._input_pins is not None:
-            return
+            return self._input_pins
         # grown per input: num_inputs is not trusted until every scope is read
         pins = bytearray()
         prevouts = hashlib.sha256()
@@ -646,6 +652,7 @@ class PSBTView:
         self._hash_sequence = sequences.digest()
         # set last, it marks the pass as complete
         self._input_pins = pins
+        return pins
 
     def _read_scope_outpoint(self, i):
         """Read the PSBTv2 input scope at the stream position.
@@ -686,8 +693,8 @@ class PSBTView:
 
     def _pinned_vin(self, i):
         """TransactionInput for input i from _pin_inputs(); reads no stream."""
-        self._pin_inputs()
-        pin = self._input_pins[self._PIN_SIZE * i : self._PIN_SIZE * (i + 1)]
+        pins = self._pin_inputs()
+        pin = pins[self._PIN_SIZE * i : self._PIN_SIZE * (i + 1)]
         return TransactionInput(
             bytes(reversed(pin[:32])),
             int.from_bytes(pin[32:36], "little"),
@@ -983,10 +990,10 @@ class PSBTView:
 
         if inp.is_taproot:
             # Other inputs come from the per-view scan; this input from its scope
-            self._scan_inputs(verify=False)
+            utxos = self._scan_inputs(verify=False)
             values = []
             scripts = []
-            for idx, utxo in enumerate(self._input_utxos):
+            for idx, utxo in enumerate(utxos):
                 if idx == i:
                     utxo = (inp.utxo.value, inp.utxo.script_pubkey)
                 elif utxo is None:
