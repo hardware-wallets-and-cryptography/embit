@@ -14,12 +14,7 @@ Compile what f469-disco freezes, `src` without `embit/util` (CPython backends;
 not how the code runs on MicroPython:
 
 ```sh
-fails=0; n=0
-for f in $(git ls-files 'src/embit/*.py' ':!src/embit/util/*'); do
-  n=$((n+1))
-  hardening-notes/embit-hardening/mp112/bin/mpy-cross -o hardening-notes/embit-hardening/mpy-out/x.mpy "$f" || fails=$((fails+1))
-done
-echo "$fails failures in $n files"
+bash hardening-notes/scratch/s8/mpy_check.sh
 ```
 
 The gate (`hardening-notes/gate.sh`) runs the same compiler on the `src` files a

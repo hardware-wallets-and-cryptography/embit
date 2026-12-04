@@ -12,11 +12,9 @@ folder; nothing outside the repository is needed. Start here.
 - This file: the current state, next steps, decisions, tools, environment and
   working conventions (the "continuation notes").
 - [`mpy-cross.md`](mpy-cross.md): how to run the M11 MicroPython syntax check
-  (with MicroPython 1.12's `mpy-cross`, the one f469-disco uses, since S8).
+  (with MicroPython 1.12's `mpy-cross`, the one f469-disco uses).
 - [`gate.sh`](gate.sh): the pre-commit gate.
-- [`tools/`](tools): fuzz drivers and differential-check tools (S6 added the
-  namespace and AST comparisons, S7 the AST comparison without annotations and
-  the mypy counts).
+- [`tools/`](tools): fuzz drivers and differential-check tools.
 - [`scratch/`](scratch): one-off check scripts from sessions 3 to 9,
   [`scratch/s5-probes/`](scratch/s5-probes) (MicroPython stack probe and shim),
   [`scratch/s6/`](scratch/s6) (S6 differential scripts),
