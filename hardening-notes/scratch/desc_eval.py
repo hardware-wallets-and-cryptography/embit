@@ -2,7 +2,7 @@ import sys, pickle
 from collections import Counter
 from embit.descriptor import Descriptor
 
-muts = pickle.load(open("hardening-notes/embit-hardening/s4/desc_mutants.pkl", "rb"))
+muts = pickle.load(open("hardening-notes/scratch/desc_mutants.pkl", "rb"))
 res = []
 for m in muts:
     try:

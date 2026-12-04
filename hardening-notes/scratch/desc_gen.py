@@ -14,5 +14,5 @@ rng = random.Random(9090)
 muts = list(corpus) + [
     mutate(rng, corpus[i % len(corpus)], corpus) for i in range(int(sys.argv[1]))
 ]
-pickle.dump(muts, open("hardening-notes/embit-hardening/s4/desc_mutants.pkl", "wb"))
+pickle.dump(muts, open("hardening-notes/scratch/desc_mutants.pkl", "wb"))
 print(len(muts), "with '#':", sum("#" in m for m in muts))

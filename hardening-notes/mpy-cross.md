@@ -4,21 +4,14 @@ Check that every module compiles for MicroPython with `mpy-cross`, metric M11 in
 [HARDENING_PROMPT.md](HARDENING_PROMPT.md). This section used to be a local,
 uncommitted part of the repository's `README.md`.
 
-Since S8 the compiler is the one f469-disco freezes embit with: MicroPython 1.12,
-`hardware-wallets-and-cryptography/micropython` at `6bdf1b6`, the submodule that
-f469-disco pins. It can't parse variable annotations (`x: T = v`, `self.x: T = v`,
-`NAME: T`), which 1.13 added, or f-strings (1.17); write variable types as
-`# type:` comments. Build it, with the MicroPython 1.12 interpreters, into the
-git-ignored `hardening-notes/embit-hardening/mp112` (about 3 minutes):
-
 ```sh
 bash hardening-notes/scratch/s8/build_mp112.sh
 ```
 
 Compile what f469-disco freezes, `src` without `embit/util` (CPython backends;
 `ctypes_secp256k1.py` uses f-strings); it should report 0 failures. `-o` keeps the
-`.mpy` files out of `src/` (in the git-ignored `mpy-out`). This checks syntax only, not how the code runs on
-MicroPython (`scratch/s8/percommit.sh` runs the tests on 1.12 too):
+`.mpy` files out of `src/` (in the git-ignored `mpy-out`). This checks syntax only,
+not how the code runs on MicroPython:
 
 ```sh
 fails=0; n=0
@@ -32,9 +25,3 @@ echo "$fails failures in $n files"
 The gate (`hardening-notes/gate.sh`) runs the same compiler on the `src` files a
 commit changes, and the `micropython` CI job (`badb60b`, T9) builds it from the same
 commit and compiles the same files.
-
-Sessions 1 to 7 used `mpy-cross` 1.29.0 from PyPI on every file in `src`. It
-accepts annotations that 1.12 rejects, which is how 57 of them in 7 modules reached
-the typing commits; S8 rewrote them as type comments. It is not allowed any more:
-only the 1.12 build above may compile embit ("Interpreters" in
-[README.md](README.md)).
