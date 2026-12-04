@@ -1,7 +1,8 @@
-"""python astsame.py [--annotations] REV FILE...: is each FILE's AST, docstrings
-removed, the same at REV and in the working tree? Prints the files whose
-docstrings differ. With --annotations, annotations are removed too: argument
-and return annotations, `x: T = v` read as `x = v`, and a bare `x: T` as pass.
+""".venv/bin/python hardening-notes/tools/astsame.py [--annotations] REV FILE...:
+is each FILE's AST, docstrings removed, the same at REV and in the working tree?
+Prints the files whose docstrings differ. With --annotations, annotations are
+removed too: argument and return annotations, `x: T = v` read as `x = v`, and a
+bare `x: T` as pass.
 """
 
 import ast

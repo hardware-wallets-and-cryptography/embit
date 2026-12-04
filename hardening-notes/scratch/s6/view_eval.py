@@ -1,6 +1,6 @@
 """Record what PSBTView's UTXO-dependent calls return or raise per PSBT.
 
-Usage: PYTHONPATH=<tree>/src python hardening-notes/scratch/s6/view_eval.py OUT
+Usage: PYTHONPATH=<tree>/src .venv/bin/python hardening-notes/scratch/s6/view_eval.py OUT
 (after utxo_gen.py). Run it in both trees and compare the outputs.
 """
 

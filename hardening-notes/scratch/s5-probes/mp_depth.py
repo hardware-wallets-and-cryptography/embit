@@ -1,5 +1,7 @@
 # MicroPython: largest and_v chain each operation survives, with the depth
-# limit lifted. Run with MICROPYPATH=<tree>/src.
+# limit lifted. Run it on the custom MicroPython 1.12 build only
+# (hardening-notes/embit-hardening/mp112/bin/micropython or micropython-32k; README.md,
+# "Interpreters"), from outside the repository root, with MICROPYPATH=<tree>/src.
 import sys
 from io import BytesIO
 from embit.descriptor import miniscript

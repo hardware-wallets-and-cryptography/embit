@@ -1,6 +1,6 @@
 """Write the PSBT corpus of the fuzz harness plus N seeded mutants.
 
-Usage (from the repository root): python hardening-notes/scratch/s6/utxo_gen.py N
+Usage (from the repository root): .venv/bin/python hardening-notes/scratch/s6/utxo_gen.py N
 Writes hardening-notes/embit-hardening/s6/utxo_corpus.pkl for utxo_eval.py.
 """
 

@@ -1,4 +1,4 @@
-"""Acceptance rate per target: python hardening-notes/tools/fuzzstats.py ITERS [target ...]"""
+"""Acceptance rate per target: .venv/bin/python hardening-notes/tools/fuzzstats.py ITERS [target ...]"""
 
 import os
 import random

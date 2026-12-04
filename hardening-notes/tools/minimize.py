@@ -1,4 +1,5 @@
-"""Minimize a fuzz failure: python hardening-notes/tools/minimize.py TARGET HEX_OR_PYREPR
+"""Minimize a fuzz failure:
+.venv/bin/python hardening-notes/tools/minimize.py TARGET HEX_OR_PYREPR
 
 Greedy delta debugging: removes chunks while the same failure class
 (kind, innermost frame) reproduces under every compress mode tried.

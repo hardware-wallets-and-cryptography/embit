@@ -7,6 +7,12 @@ matters is in [`../README.md`](../README.md) and
 (`~/.copilot/session-state/...`, `/tmp/...`) refer to folders that no longer
 exist; don't follow them.
 
+They also name interpreters that are no longer allowed: Python 3.13 and 3.15,
+MicroPython v1.29.0 and `mpy-cross` from PyPI. Since session 9 only Python 3.10
+and the custom MicroPython 1.12 build may run ("Interpreters" in
+[`../README.md`](../README.md)); these files only record what earlier sessions
+ran.
+
 | File | Content |
 | --- | --- |
 | `session-1-handoff.md` | End of session 1 (2026-11-25): T0 baseline, the first 25 commits, fuzz harness design. |

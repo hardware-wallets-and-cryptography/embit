@@ -1,4 +1,5 @@
-"""Compare two nsdump outputs: python nsdiff.py BEFORE.json AFTER.json"""
+"""Compare two nsdump outputs:
+.venv/bin/python hardening-notes/tools/nsdiff.py BEFORE.json AFTER.json"""
 
 import json
 import sys

@@ -1,6 +1,6 @@
 """Record what the UTXO accessors of every parsed PSBT return or raise.
 
-Usage: PYTHONPATH=<tree>/src python hardening-notes/scratch/s6/utxo_eval.py OUT
+Usage: PYTHONPATH=<tree>/src .venv/bin/python hardening-notes/scratch/s6/utxo_eval.py OUT
 Run it in both trees and compare the outputs line by line.
 """
 

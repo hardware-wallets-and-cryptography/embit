@@ -33,9 +33,8 @@ The gate (`hardening-notes/gate.sh`) runs the same compiler on the `src` files a
 commit changes, and the `micropython` CI job (`badb60b`, T9) builds it from the same
 commit and compiles the same files.
 
-Sessions 1 to 7 used `mpy-cross` 1.29.0 from PyPI on every file in `src`
-(`mpy-cross==1.29.0.post2`, macOS wheel sha256
-`bc050b78286ad81827b97e0081ca3b28159a3abfc417d2d6171a242e7ef34374`, manylinux1_x86_64
-`026f088706e7a4b19817ede9c22a9086e0dd837d58ec27243cd0bd742b3b6bde`). It accepts
-annotations that 1.12 rejects, which is how 57 of them in 7 modules reached the
-typing commits; S8 rewrote them as type comments.
+Sessions 1 to 7 used `mpy-cross` 1.29.0 from PyPI on every file in `src`. It
+accepts annotations that 1.12 rejects, which is how 57 of them in 7 modules reached
+the typing commits; S8 rewrote them as type comments. It is not allowed any more:
+only the 1.12 build above may compile embit ("Interpreters" in
+[README.md](README.md)).

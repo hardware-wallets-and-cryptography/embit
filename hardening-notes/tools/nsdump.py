@@ -1,4 +1,5 @@
-"""Dump the public namespace of every embit module: python nsdump.py OUT.json
+"""Dump the public namespace of every embit module:
+.venv/bin/python hardening-notes/tools/nsdump.py OUT.json
 (run with PYTHONPATH=<tree>/src to pick the tree)."""
 
 import importlib

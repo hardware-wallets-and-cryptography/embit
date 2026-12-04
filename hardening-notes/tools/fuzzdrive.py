@@ -1,4 +1,4 @@
-"""Local fuzz driver: python hardening-notes/tools/fuzzdrive.py ITERS [SEED] [target ...]"""
+"""Local fuzz driver: .venv/bin/python hardening-notes/tools/fuzzdrive.py ITERS [SEED] [target ...]"""
 
 import os
 import sys

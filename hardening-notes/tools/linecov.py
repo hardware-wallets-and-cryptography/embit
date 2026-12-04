@@ -1,6 +1,6 @@
 """Print pure line coverage (and branch-inclusive coverage) from a coverage JSON report.
 
-Usage: python linecov.py coverage.json
+Usage: .venv/bin/python hardening-notes/tools/linecov.py coverage.json
 """
 
 import json

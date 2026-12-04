@@ -8,6 +8,13 @@
 #
 #   docker run --rm --platform linux/amd64 -v "$PWD":/src:ro ubuntu:24.04 \
 #       bash /src/hardening-notes/scratch/s7/ci_backend_dryrun.sh
+#
+# S9: disabled. The user's rule allows only Python 3.10 ("Interpreters" in
+# hardening-notes/README.md), and this dry run bootstraps uv with Ubuntu's python3
+# (3.12) and runs uv's Python 3.13, as CI's backend job does. It stays off until
+# the user decides which Python that job runs (README.md, "Decisions needed").
+echo "ci_backend_dryrun.sh is disabled: only Python 3.10 may run (hardening-notes/README.md, Interpreters)" >&2
+exit 1
 set -eu
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
