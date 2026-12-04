@@ -338,6 +338,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on the ctypes backend, which ignored libsecp256k1's refusal, and n or 0 on
   the pure-Python backend, which raised `OverflowError` above n. Both raise
   `ValueError` now.
+- `ec.PrivateKey.from_wif()` (and `from_base58()`, descriptors with WIF keys)
+  raises `ECError` for a WIF whose version byte belongs to no network in
+  `embit.networks.NETWORKS`, as Bitcoin Core's `DecodeSecret()` refuses any
+  prefix but its chain's. Such a WIF parsed into a key without a network,
+  whose `wif()`, and the `to_string()` of a descriptor holding it, raised
+  `TypeError`.
 
 ## [0.8.2] - 2026-08-08
 

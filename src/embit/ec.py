@@ -208,6 +208,8 @@ class PrivateKey(EmbitKey):
                 compressed = True
             else:
                 raise ECError("Wrong WIF compressed flag")
+        if network is None:
+            raise ECError("Wrong WIF prefix")
         return cls(secret, compressed, network)
 
     # to unify API
