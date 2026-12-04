@@ -69,6 +69,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # MicroPython's makefiles run their generators with $(PYTHON), python3
+      # by default (the runner's own): give them Python 3.10, as in lint
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+
       - name: Build mpy-cross
         run: |
           git init -q "$RUNNER_TEMP/micropython"
@@ -76,7 +82,7 @@ jobs:
           git fetch -q --depth 1 "$MICROPYTHON_REPO" "$MICROPYTHON_SHA"
           git checkout -q FETCH_HEAD
           # newer compilers warn about the 2019 sources, which -Werror fails
-          make -C mpy-cross CFLAGS_EXTRA=-Wno-error
+          make -C mpy-cross PYTHON=python3.10 CFLAGS_EXTRA=-Wno-error
 
       # what f469-disco's manifests/embit.py freezes: src without embit/util
       - name: Compile the frozen modules
@@ -124,7 +130,7 @@ jobs:
 
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.13"
+          python-version: "3.10"
           cache: pip
           cache-dependency-path: constraints-dev.txt
 
