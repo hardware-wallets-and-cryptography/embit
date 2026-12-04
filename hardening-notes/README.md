@@ -4,12 +4,11 @@ Everything needed to continue and finish the embit hardening task lives in this
 folder; nothing outside the repository is needed. Start here.
 
 **Only Python 3.10 and the custom MicroPython 1.12 build may run, for anything
-(the user's rule since S9; [Interpreters](#interpreters)).**
+([Interpreters](#interpreters)).**
 
 - [`HARDENING_PROMPT.md`](HARDENING_PROMPT.md): the task. The original prompt
   plus per-item status (`↳` lines) with commit evidence, last updated at the end
-  of session 9 (S9). Sections 3 and 4 hold the defect tables and the metrics;
-  section 9 describes the final report.
+  of session 9 (S9).
 - This file: the current state, next steps, decisions, tools, environment and
   working conventions (the "continuation notes").
 - [`mpy-cross.md`](mpy-cross.md): how to run the M11 MicroPython syntax check
@@ -40,9 +39,10 @@ cover `src` and `tests` only.
 
 ## Interpreters
 
-The user's rule since S9, with no exception: "only custom build of MicroPython and Python 3.10 are allowed". The gate checks it before anything else.
+Rule, with no exception: "Only Python 3.10 and the custom MicroPython 1.12 build are allowed".
 
 - **CPython: Python 3.10 only** (3.10.22, from uv). Two venvs qualify, the repository's `.venv` and `hardening-notes/embit-hardening/py310` (Environment). Run them by path, `.venv/bin/python` or `hardening-notes/embit-hardening/py310/bin/python`, never as a bare `python` or `python3`: on this Mac `python3` is Homebrew's 3.15 and there is no `python`. Give uv `--python 3.10` every time. The rule covers everything that runs Python: pytest, black, ruff, mypy, build, pre-commit and its hook environments, the tools and scratch scripts, MicroPython's build (`build_mp112.sh` passes `PYTHON=` the `py310` interpreter to make) and containers.
+
 - **MicroPython: the custom build only**, MicroPython 1.12 as `scratch/s8/build_mp112.sh` builds it from f469-disco's pins (`hardware-wallets-and-cryptography/micropython@6bdf1b6`) into `hardening-notes/embit-hardening/mp112/bin`. `micropython`, f469-disco's unix build with its `secp256k1`, `hashlib` and `hmac` usermods, runs every MicroPython test and probe; `micropython-32k` the stack checks; `mpy-cross` M11. The `-stock` builds of the same checkout only run the pure-Python backend with the shim (S8).
 - **Not allowed:** any other CPython (3.11 to 3.15, Homebrew's, macOS's, a container's own), MicroPython v1.29.0 or any other MicroPython, and `mpy-cross` from PyPI. Where this folder mentions them, it records sessions 1 to 8: don't repeat those runs.
 - **Commits:** the black hook's environment in the shared pre-commit cache (`~/.cache/pre-commit`) was built with Homebrew's Python 3.15. Commit with `PRE_COMMIT_HOME=$PWD/hardening-notes/embit-hardening/pre-commit git commit ...`: pre-commit then builds and uses its own environment there with `.venv`'s Python 3.10 (for `language_version: python3` it takes the interpreter that runs it), and the gate checks that environment.
