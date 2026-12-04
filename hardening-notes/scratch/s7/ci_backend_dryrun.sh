@@ -11,8 +11,9 @@
 #
 # S9: disabled. The user's rule allows only Python 3.10 ("Interpreters" in
 # hardening-notes/README.md), and this dry run bootstraps uv with Ubuntu's python3
-# (3.12) and runs uv's Python 3.13, as CI's backend job does. It stays off until
-# the user decides which Python that job runs (README.md, "Decisions needed").
+# (3.12) and runs uv's Python 3.13. CI's backend job runs on 3.10 since 3b67988; to
+# bring this back, install uv from its release binary (checked against the published
+# sha256) instead of Ubuntu's python3, and use --python 3.10 (README.md, Environment).
 echo "ci_backend_dryrun.sh is disabled: only Python 3.10 may run (hardening-notes/README.md, Interpreters)" >&2
 exit 1
 set -eu
