@@ -3,7 +3,7 @@
 import sys
 from binascii import a2b_base64, hexlify, unhexlify
 from hashlib import sha256
-from io import BytesIO
+from io import BytesIO, StringIO
 from unittest import TestCase
 
 from embit import base58, bech32, bip39, compact
@@ -166,6 +166,16 @@ class ParsingTest(TestCase):
                     )
         for value in (0, 252, 253, 65535, 65536, 0xFFFFFFFF, 0x100000000, 2**64 - 1):
             self.assertEqual(compact.from_bytes(compact.to_bytes(value)), value)
+
+    def test_compact_range_and_stream_type(self):
+        # a CompactSize holds 0 to 2**64 - 1: to_bytes() refuses the rest
+        self.assertEqual(compact.to_bytes(2**64 - 1), b"\xff" * 9)
+        for value in (-1, -(2**64), 2**64, 2**100):
+            with self.assertRaises(ValueError):
+                compact.to_bytes(value)
+        # a text stream is the caller's mistake, not malformed input
+        with self.assertRaises(TypeError):
+            compact.read_from(StringIO("a"))
 
     def test_lengths_are_bounded_by_max_size(self):
         # A length or count above MAX_SIZE is rejected before it is used to
