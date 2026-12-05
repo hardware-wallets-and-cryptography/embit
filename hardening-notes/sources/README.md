@@ -42,7 +42,7 @@ The scratch scripts expect this folder at `hardening-notes/embit-vectors/dl`
 | `satoshilabs-slips/slip-0039.md`                                                                            | `https://raw.githubusercontent.com/satoshilabs/slips/dea491772f32b78a75c1190f2102037f1964fa81/slip-0039.md`                                                          |
 
 `libsecp256k1` is cited from the repository's own submodule at `d9560e0`
-(`secp256k1/secp256k1-zkp/src/eckey_impl.h`, `src/field_5x52_impl.h`; S6:
+(`secp256k1/secp256k1-zkp/src/eckey_impl.h`, `src/field_5x52_impl.h`; FIXME: S6:
 `include/secp256k1_ecdh.h`, `src/modules/ecdh/main_impl.h`).
 
 `MaxScriptSize()` for Tapscript, computed from `policy.h`, `script.h`,
