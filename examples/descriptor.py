@@ -26,15 +26,13 @@ paired_descriptors = [
 ]
 # miniscript descriptors
 # Use http://bitcoin.sipa.be/miniscript/ to compile policy to miniscript
-miniscript_descriptors = [
-    """wsh(or_d(
+miniscript_descriptors = ["""wsh(or_d(
         pk([775658e7/48h/1h/0h/1h]Upub5S3YzYL9wUjT9EVUpabdveZFQk9moQUuvXSb35vxbmFYAdEXd979eK27taPWaSmR9BH3nAkMbFWLFf4q3H59FA9zH8P6GQk7xSQuYVKSChj/<0;1>/*),
         and_v(
             v:pkh([9537bf0b/48h/1h/0h/2h]Vpub5m95PwsYnQp8krS98ygrRzxfacqdR3mCiFLnJbhtSTngm45EJg8UNSz9GGnoBc6dXMvievF3LSc2SakRn691Q9EwuDsVSafJNgf2CdzanzY/<0;1>/*),
             older(14400)))
         )
-    """
-]
+    """]
 
 
 def main():

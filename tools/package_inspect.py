@@ -11,10 +11,19 @@ with zipfile.ZipFile(wheel) as zf:
     meta = [n for n in zf.namelist() if n.endswith(".dist-info/METADATA")][0]
     data = zf.read(meta).decode()
 
-print(f"# PACKAGE CONTENT OF \"{PACKAGE}\"")
+print(f'# PACKAGE CONTENT OF "{PACKAGE}"')
 print("\n## METADATA\n")
 for line in data.splitlines():
-    if line.startswith(("Name:", "Version:", "Requires-Python:", "Project-URL:", "Requires-Dist:", "Provides-Extra:")):
+    if line.startswith(
+        (
+            "Name:",
+            "Version:",
+            "Requires-Python:",
+            "Project-URL:",
+            "Requires-Dist:",
+            "Provides-Extra:",
+        )
+    ):
         print(line, "  ")
 
 print("\n## SDIST FILE LIST\n")
