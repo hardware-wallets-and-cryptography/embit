@@ -1,0 +1,6 @@
+# Formatting-only commits, skipped by `git blame`.
+# Use locally with: git config blame.ignoreRevsFile .git-blame-ignore-revs
+# GitHub's blame view reads this file automatically.
+
+# style: format Python files with Black
+338f4140142781b48be23449d1998f8b35d8ede6
