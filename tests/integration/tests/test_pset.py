@@ -1,4 +1,4 @@
-from unittest import TestCase, skip
+from unittest import TestCase, skip, skipUnless
 from util.liquid import daemon
 import random
 import time
@@ -13,6 +13,11 @@ from embit.liquid.transaction import LSIGHASH
 from embit.liquid.finalizer import finalize_psbt
 from embit.liquid.addresses import addr_decode
 from embit.ec import PrivateKey
+from embit.util import secp256k1
+
+# PSET.blind() needs secp256k1-zkp (the ctypes backend); the pure-Python
+# fallback lacks it. Same check as tests/tests/test_liquid.py.
+_BLINDING_AVAILABLE = hasattr(secp256k1, "pedersen_blind_generator_blind_sum")
 
 wallet_prefix = "test" + random.randint(0, 0xFFFFFFFF).to_bytes(4, "big").hex()
 root = HDKey.from_string(
@@ -156,22 +161,10 @@ class PSETTest(TestCase):
 
         self.sign_with_descriptor(d1, d2, root)
 
-    # def test_sh_wpkh(self):
-    #     path = "49h/1h/0h"
-    #     xpub = root.derive(f"m/{path}").to_public().to_string()
-    #     d1 = f"sh(wpkh([{fgp}/{path}]{xpub}/0/*))"
-    #     d2 = f"sh(wpkh([{fgp}/{path}]{xpub}/1/*))"
-
-    #     self.sign_with_descriptor(d1, d2, root)
-
-    # def test_legacy(self):
-    #     path = "44h/1h/0h"
-    #     xpub = root.derive(f"m/{path}").to_public().to_string()
-    #     d1 = f"pkh([{fgp}/{path}]{xpub}/0/*)"
-    #     d2 = f"pkh([{fgp}/{path}]{xpub}/1/*)"
-
-    #     self.sign_with_descriptor(d1, d2, root)
-
+    @skipUnless(
+        _BLINDING_AVAILABLE,
+        "secp256k1-zkp backend unavailable",
+    )
     def test_selfblind(self):
         path = "84h/1h/0h"
         xpub = root.derive(f"m/{path}").to_public().to_string()
