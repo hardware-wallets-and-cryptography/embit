@@ -163,7 +163,7 @@ pytest
 ```
 
 ```
-123 passed, 17 skipped
+186 passed, 17 skipped
 ```
 
 Inspect built package contents (latest wheel and sdist from `dist/`):

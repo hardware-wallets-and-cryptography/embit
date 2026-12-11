@@ -374,9 +374,11 @@ class BitcoinRPC:
     def __getattr__(self, method):
         def fn(*args, **kwargs):
             r = self.multi([(method, *args)], **kwargs)[0]
-            if r["error"] is not None:
+            # JSON-RPC 2.0 replies (Bitcoin Core 28+) carry either "result" or
+            # "error", never both; 1.0 replies carry both, one of them null.
+            if r.get("error") is not None:
                 raise RpcError("Request error: %s" % r["error"]["message"], r)
-            return r["result"]
+            return r.get("result")
 
         return fn
 

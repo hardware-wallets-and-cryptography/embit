@@ -5,6 +5,102 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] – 2026-12-11
+
+### Added
+
+- Add a `verify_utxos` argument to `PSBT.fee()`, `PSBT.sign_with()`,
+  `PSBT.sign_input_with_tapkey()`, `PSBTView.sign_with()`,
+  `PSBTView.sign_input()` and `PSBTView.sign_input_with_tapkey()`.
+- Add `PSBTView.fee()` and `PSBTView.verify()`. `PSETView.fee()` raises
+  `NotImplementedError`; use `PSET.fee()`.
+- Add `InputScope.signing_script`, which returns the script to sign only
+  after checking `redeem_script` and `witness_script` against the input UTXO.
+- Add an optional `compressed` argument to `PublicKey.sec()` that overrides
+  the key's compression without changing the key.
+- Add a `verify_utxos` argument, default `False`, to `PSET.fee()`,
+  `PSET.sign_with()`, `PSETView.sign_input()` and `PSETView.sign_with()`.
+- Add "Signing is not fee approval" guidance to the `PSBT` and `PSBTView`
+  API docs and the docs README.
+
+### Changed
+
+- Verify every input's previous transaction (`non_witness_utxo`) by default
+  before `PSBT` and `PSBTView` fee calculation and signing. Inputs with only
+  `witness_utxo` are accepted only when every input is P2TR and no signature
+  uses `SIGHASH_ANYONECANPAY`.
+- Check that `redeem_script` and `witness_script` match the input UTXO before
+  signing or computing a non-Taproot sighash.
+- Compare the full compressed public key when checking non-Taproot BIP32
+  derivations, and sign only with derived keys that appear in the input script.
+- Reject PSBTv2 inputs with a duplicate or wrong-length
+  `PSBT_IN_PREVIOUS_TXID`, `PSBT_IN_OUTPUT_INDEX` or `PSBT_IN_SEQUENCE`.
+- Make `InputScope.verify()` check the previous output index, the cached
+  output kept by compressed parsing, and that `witness_utxo` matches the
+  previous transaction. A failed check clears `is_verified`. An out-of-range
+  index raises `PSBTError` instead of `IndexError`.
+- Make `InputScope.update()` replace the previous-transaction proof as a unit
+  and clear the verified flag.
+- Make `PSBT.sign_input_with_tapkey()` reject a caller-supplied input scope
+  whose outpoint or UTXO differs from the PSBT's input.
+- Make `PSBTView.sign_input()` verify `extra_scope_data` against the
+  transaction outpoint and the amounts `fee()` reported.
+- Read `PSBTView` inputs and outputs once per view. `vin()`, `input()`,
+  `output()`, `vout()` and the sighash digests use these values; a later read
+  that differs raises `PSBTError`. `clear_cache()` starts a new read.
+- Parse each `PSBTView` input once per view for Taproot sighashes instead of
+  once per signature.
+- Update `examples/explorer.py` to fetch previous transactions for all inputs
+  and print the verified fee, and `examples/psbt.py` to verify a synthetic
+  previous transaction.
+
+### Fixed
+
+- Fix SegWit detection so a legacy input is not signed with the BIP143 sighash
+  only because `witness_utxo` is present.
+- Fix `PSBTView` Taproot sighashes reusing stale cached amount and scriptPubKey
+  hashes.
+- Raise `PSBTError` instead of `AttributeError` from `InputScope.is_taproot`
+  when the input UTXO is missing.
+- Raise `PSBTError` when a PSBTv2 input read by `PSBTView` lacks its previous
+  txid or output index.
+- Fix `PSBTView.sign_input_with_tapkey()` computing the sighash from the
+  stream instead of the input scope it signs, which ignored
+  `extra_scope_data`.
+
+### Security
+
+- Mitigate the SegWit v0 fee attack: a host can no longer combine signatures
+  from two requests with different false `witness_utxo` amounts into a
+  transaction that pays a higher fee than the one shown.
+- Prevent `PSBTView` from signing outputs, outpoints or sequences that differ
+  from those `fee()` checked when the underlying stream changes between reads.
+  `PSETView` pins inputs only; its outputs are committed by `hash_outputs()`.
+
+### Compatibility
+
+- `PSBT.fee()`, `PSBT.sign_with()`, `PSBT.sign_input_with_tapkey()` and the
+  `PSBTView` signing methods raise `PSBTError` for SegWit v0 or mixed inputs
+  that carry only `witness_utxo`. Add the previous transactions, or pass
+  `verify_utxos=False` to keep the old unchecked behavior; that path is not
+  safe for fee approval.
+- `verify_utxos` accepts only `True` or `False`; other values raise
+  `PSBTError`.
+- Signing and non-Taproot `sighash()` raise `PSBTError` for inputs with a
+  missing or mismatched `redeem_script` or `witness_script`. `sign_with()` may
+  already have signed earlier inputs; discard the PSBT after this error.
+- A non-Taproot BIP32 derivation whose public key differs in parity now raises
+  `PSBTError`, and derived keys absent from the input script no longer sign.
+- PSBTv2 inputs with duplicate or wrong-length outpoint fields fail to parse.
+- `PSBTView` raises `PSBTError` if the stream changes after a value was read.
+  Do not call `clear_cache()` between `fee()` and signing.
+- `PSET.sign_input_with_tapkey()` and `PSETView.sign_input_with_tapkey()`
+  default to `verify_utxos=True` with the strict policy, without the
+  Taproot-only exception. Other Liquid fee and signing methods keep unchecked
+  defaults.
+- Code that caught `IndexError` or `AttributeError` for missing or invalid
+  previous outputs should catch `PSBTError`.
+
 ## [0.8.2] - 2026-08-08
 
 ### Changed
