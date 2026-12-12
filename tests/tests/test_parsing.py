@@ -9,11 +9,12 @@ from embit import compact
 from embit.base import EmbitError
 from embit.psbt import CompressMode, InputScope, PSBT, PSBTError
 from embit.psbtview import GlobalTransactionView, PSBTView
-from embit.liquid.psetview import GlobalLTransactionView
+from embit.liquid.psetview import GlobalLTransactionView, PSETView
 from embit.liquid.transaction import (
     LTransaction,
     LTransactionInput,
     LTransactionOutput,
+    Proof,
 )
 from embit.script import Script, Witness
 from embit.transaction import (
@@ -30,15 +31,18 @@ class SequentialStream:
 
     def __init__(self, data, short_at=None):
         self.source = BytesIO(data)
+        self.length = len(data)
         self.short_at = short_at
         self.max_read = 0
         self.bytes_read = 0
 
     def read(self, size):
         self.max_read = max(size, self.max_read)
-        if self.source.seek(0, 1) == self.short_at and size:
+        position = self.source.seek(0, 1)
+        if position == self.short_at and size:
             size -= 1
-        data = self.source.read(size)
+        # MicroPython's BytesIO allocates the requested size before reading
+        data = self.source.read(min(size, self.length - position))
         self.bytes_read += len(data)
         return data
 
@@ -128,6 +132,48 @@ class ParsingTest(TestCase):
                     )
         for value in (0, 252, 253, 65535, 65536, 0xFFFFFFFF, 0x100000000, 2**64 - 1):
             self.assertEqual(compact.from_bytes(compact.to_bytes(value)), value)
+
+    def test_lengths_are_bounded_by_max_size(self):
+        # A length or count above MAX_SIZE is rejected before it is used to
+        # read, seek or allocate. It used to raise OverflowError or request
+        # the whole length from the stream.
+        tx = self.transaction().serialize()
+        for size in (compact.MAX_SIZE + 1, 2**32, 2**64 - 1):
+            big = compact.to_bytes(size)
+            for reader, raw in (
+                (Script.read_from, big),
+                (Witness.read_from, big),
+                (Witness.read_from, b"\x01" + big),
+                (TransactionInput.read_from, bytes(36) + big),
+                (TransactionOutput.read_from, bytes(8) + big),
+                (Transaction.read_from, tx[:4] + big),
+                (Transaction.read_from, tx[:4] + b"\x00\x01" + big),
+                (Transaction.read_from, tx[:46] + big),
+                (lambda s: Transaction.read_vout(s, 0), tx[:4] + big),
+                (lambda s: Transaction.read_vout(s, 0), tx[:46] + big),
+                (lambda s: GlobalTransactionView(s, 0).num_vin, tx[:4] + big),
+                (lambda s: GlobalTransactionView(s, 0).vout(0), tx[:46] + big),
+                (lambda s: GlobalTransactionView(s, 0).locktime, tx[:55] + big),
+                (PSBT.read_from, b"psbt\xff" + big),
+                (PSBT.read_from, b"psbt\xff\x01\x00" + big),
+                (lambda s: InputScope().read_value(s, b"\x00"), big),
+                (PSBTView.view, b"psbt\xff" + big),
+                (PSBTView.view, b"psbt\xff\x01\x00" + big),
+                (PSBTView.view, b"psbt\xff\x01\x02" + big),
+                (PSBTView.view, b"psbt\xff\x01\x70" + big),
+                (LTransaction.read_from, bytes(5) + big),
+                (Proof.read_from, big),
+                (PSETView.view, b"pset\xff" + big),
+            ):
+                stream = TrackingStream(raw)
+                with self.assertRaises((EmbitError, ValueError)):
+                    reader(stream)
+                self.assertTrue(stream.max_read <= compact.MAX_SIZE)
+        # MAX_SIZE itself is allowed and fails only because the data is short
+        stream = TrackingStream(compact.to_bytes(compact.MAX_SIZE) + b"abc")
+        with self.assertRaises(ValueError):
+            Script.read_from(stream)
+        self.assertEqual(stream.max_read, compact.MAX_SIZE)
 
     def test_witness(self):
         for items in ([], [b""], [b"", b"abc", b""]):
