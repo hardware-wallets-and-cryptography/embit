@@ -6,7 +6,7 @@ Designed to stay small enough for a microcontroller and easy to audit.
 
 Examples: see [`examples/`](./examples) folder.
 
-Documentation: https://embit.rocks/
+Documentation: [docs/README.md](./docs/README.md)
 
 Support original project maintainer: `bc1qd4flfrxjctls9ya244u39hd67pcprhvka723gv`
 

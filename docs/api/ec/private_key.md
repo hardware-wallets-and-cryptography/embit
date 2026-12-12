@@ -137,7 +137,7 @@ pk = PrivateKey.from_wif("KxsLKrFM2X4kK4zkxGtmTaWv2tvyNLdZmuMWhni3DeKDcDFeS3DU")
 
 **Returns**
 
-An instance of [`PublicKey`](./public_key) class corresponding to this private key.
+An instance of [`PublicKey`](./public_key.md) class corresponding to this private key.
 
 ### `sign()`
 
