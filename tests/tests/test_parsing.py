@@ -106,17 +106,27 @@ class ParsingTest(TestCase):
             self.assertEqual(txhash, expected_hash)
 
     def test_compact(self):
-        with self.assertRaises(RuntimeError):
+        with self.assertRaises(ValueError):
             compact.read_from(BytesIO(b""))
-        for prefix, width in ((253, 2), (254, 4), (255, 8)):
-            raw = bytes([prefix]) + b"\x01" + bytes(width - 1)
-            self.assertEqual(compact.from_bytes(raw), 1)  # Minimality is unchanged.
-            for count in range(width):
-                with self.assertRaises(RuntimeError):
-                    compact.from_bytes(raw[: 1 + count])
-            with self.assertRaises(RuntimeError):
+        for prefix, width, smallest in (
+            (253, 2, 253),
+            (254, 4, 1 << 16),
+            (255, 8, 1 << 32),
+        ):
+            raw = bytes([prefix]) + smallest.to_bytes(width, "little")
+            self.assertEqual(compact.to_bytes(compact.from_bytes(raw)), raw)
+            for count in range(1, len(raw)):
+                with self.assertRaises(ValueError):
+                    compact.from_bytes(raw[:count])
+            with self.assertRaises(ValueError):
                 compact.read_from(SequentialStream(raw, 1))
-        for value in (0, 252, 253, 65535, 65536, 0xFFFFFFFF, 0x100000000):
+            # Bitcoin Core rejects values that fit a shorter encoding
+            for value in (0, 1, smallest - 1):
+                with self.assertRaises(ValueError):
+                    compact.from_bytes(
+                        bytes([prefix]) + value.to_bytes(width, "little")
+                    )
+        for value in (0, 252, 253, 65535, 65536, 0xFFFFFFFF, 0x100000000, 2**64 - 1):
             self.assertEqual(compact.from_bytes(compact.to_bytes(value)), value)
 
     def test_witness(self):
@@ -250,12 +260,20 @@ class ParsingTest(TestCase):
         stream = TrackingStream(raw[:100])
         with self.assertRaises(PSBTError):
             _ = GlobalTransactionView(stream, 0, len(raw)).locktime
-        # Counts with extended encodings retain their actual offsets.
+        # Non-canonical counts are rejected instead of being read with an
+        # offset that differs from their re-encoding.
         raw = self.transaction().serialize()
         extended = raw[:4] + b"\xfd\x01\x00" + raw[5:46] + b"\xfd\x01\x00" + raw[47:]
-        view = GlobalTransactionView(BytesIO(extended), 0, len(extended))
+        for access in (lambda v: v.locktime, lambda v: v.vout(0)):
+            with self.assertRaises(ValueError):
+                access(GlobalTransactionView(BytesIO(extended), 0, len(extended)))
+        # Canonical multi-byte counts keep their actual offsets.
+        tx = self.transaction()
+        tx.vout = [TransactionOutput(i, Script(b"")) for i in range(253)]
+        raw = tx.serialize()
+        view = GlobalTransactionView(BytesIO(raw), 0, len(raw))
         self.assertEqual(view.locktime, 0)
-        self.assertEqual(view.vout(0).value, 42)
+        self.assertEqual(view.vout(252).value, 252)
 
     def test_scope_reads_do_not_rescan_inputs(self):
         tx = self.transaction()
@@ -430,11 +448,11 @@ class ParsingTest(TestCase):
                 continue
             try:
                 psbt = PSBT.parse(mutant)
-            except (EmbitError, ValueError, RuntimeError):
+            except (EmbitError, ValueError):
                 psbt = None
             try:
                 seen = self.view_summary(mutant)
-            except (EmbitError, ValueError, RuntimeError):
+            except (EmbitError, ValueError):
                 seen = None
             if psbt is None:
                 self.assertEqual(seen, None, "only the view accepts %r" % flips)

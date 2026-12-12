@@ -20,6 +20,7 @@ def to_bytes(i: int) -> bytes:
 
 
 def from_bytes(b: bytes) -> int:
+    """Decodes a canonical compact int, raises ValueError otherwise."""
     s = io.BytesIO(b)
     res = read_from(s)
     if len(s.read(1)) > 0:
@@ -28,18 +29,25 @@ def from_bytes(b: bytes) -> int:
 
 
 def read_from(stream) -> int:
-    """reads a compact integer from a stream"""
+    """Reads a compact integer from a stream.
+
+    Raises ValueError if the stream ends early or the integer doesn't use
+    its shortest encoding, like Bitcoin Core's ReadCompactSize().
+    """
     c = stream.read(1)
     if not isinstance(c, bytes):
         raise TypeError("Bytes must be returned from stream.read()")
     if len(c) != 1:
-        raise RuntimeError("Can't read one byte from the stream")
+        raise ValueError("Can't read one byte from the stream")
     i = c[0]
-    if i >= 0xFD:
-        bytes_to_read = 2 ** (i - 0xFC)
-        data = stream.read(bytes_to_read)
-        if len(data) != bytes_to_read:
-            raise RuntimeError("Incomplete compact integer")
-        return int.from_bytes(data, "little")
-    else:
+    if i < 0xFD:
         return i
+    bytes_to_read = 2 ** (i - 0xFC)
+    data = stream.read(bytes_to_read)
+    if len(data) != bytes_to_read:
+        raise ValueError("Incomplete compact integer")
+    res = int.from_bytes(data, "little")
+    # 0xfd needs at least 253, 0xfe at least 2**16 and 0xff at least 2**32
+    if res < (0xFD if bytes_to_read == 2 else 1 << (4 * bytes_to_read)):
+        raise ValueError("Non-canonical compact integer")
+    return res

@@ -43,13 +43,14 @@ Decodes an integer from bytes.
 
 **Arguments**
 
-- `b`: bytes with a correctly encoded compact int, `1`, `5`, `7` or `9` bytes long.
+- `b`: bytes with a correctly encoded compact int, `1`, `3`, `5` or `9` bytes long.
 
 **Returns**
 
 Decoded integer.
 
-Raises en exception if decoding failed.
+Raises `ValueError` if `b` is truncated, has trailing bytes or is not the
+shortest encoding of its value (see `read_from`).
 
 ## `read_from(stream)`
 
@@ -62,3 +63,7 @@ Reads a compact integer from a stream.
 **Returns**
 
 An integer read from the stream.
+
+Raises `ValueError` if the stream ends before the integer does, or if the
+integer is not in its shortest encoding (for example `fd0100` for `1`). Bitcoin
+Core's `ReadCompactSize()` rejects these as well.
