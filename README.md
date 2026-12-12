@@ -162,8 +162,136 @@ Once your virtual environment is activated, run the CPython test suite using the
 pytest
 ```
 
+Tests of the `libsecp256k1` backend (the ctypes bindings, ECDH, Liquid and
+threading) skip when no library loads, and the rest of the suite runs on the
+pure-Python backend. With `EMBIT_REQUIRE_BACKEND=1` they fail instead, so a run
+meant to test the library can't pass without it, as in the CI job that builds
+it (to build and install it, see [Building secp256k1 for `embit`](/secp256k1/README.md)):
+
+```sh
+EMBIT_REQUIRE_BACKEND=1 pytest -rs
 ```
-186 passed, 17 skipped
+
+#### Point embit at a library built in the tree
+
+`make -C secp256k1` builds the library as
+`secp256k1/build/libsecp256k1_<os>_<arch>.<dylib|so>`. embit's loader
+(`src/embit/util/ctypes_secp256k1.py`) looks only in
+`secp256k1/secp256k1-zkp/.libs/`, the system library path and
+`src/embit/util/prebuilt/`, so it does not find that file. To use it without
+copying it into the tree or the system, link it under a temporary directory and
+put that directory on the loader path for the shell session.
+
+macOS (Apple silicon; use your `<os>_<arch>` name otherwise):
+
+```sh
+mkdir -p "$TMPDIR/embit-zkp"
+ln -sf "$PWD/secp256k1/build/libsecp256k1_darwin_arm64.dylib" "$TMPDIR/embit-zkp/libsecp256k1.dylib"
+export DYLD_LIBRARY_PATH="$TMPDIR/embit-zkp"
+```
+
+Linux (use `LD_LIBRARY_PATH` and the `.so` file):
+
+```sh
+mkdir -p "${TMPDIR:-/tmp}/embit-zkp"
+ln -sf "$PWD"/secp256k1/build/libsecp256k1_linux_*.so "${TMPDIR:-/tmp}/embit-zkp/libsecp256k1.so"
+export LD_LIBRARY_PATH="${TMPDIR:-/tmp}/embit-zkp"
+```
+
+Check that the backend loads. It should print `True`:
+
+```sh
+python -c "from embit.util import secp256k1 as s; print(hasattr(s, 'pedersen_blind_generator_blind_sum'))"
+```
+
+Without the library, `tests/test_pset.py::test_selfblind` skips: it blinds a
+PSET with `PSET.blind()`, which needs the secp256k1-zkp backend.
+
+The suite includes `tests/tests/test_fuzz.py`, which mutates the test fixtures
+and the official test vectors and checks that the parsers of untrusted input
+raise only `EmbitError` or `ValueError`, return usable results and take less
+than a second per input. It runs 3000 mutants per parser; `EMBIT_FUZZ_ITERS`
+sets another number and `EMBIT_FUZZ_SEED` another deterministic run:
+
+```sh
+EMBIT_FUZZ_ITERS=200000 pytest tests/tests/test_fuzz.py
+```
+
+### Build custom MicroPython 1.12:
+
+From the repository root, run:
+
+```sh
+bash hardening-notes/scratch/s8/build_mp112.sh
+```
+
+This takes about three minutes on a typical machine, needs network access to
+clone/update the pinned f469-disco and MicroPython repositories, and requires
+the host C build tools and `make`. It produces `mpy-cross` plus four Unix
+binaries in `hardening-notes/embit-hardening/mp112/bin/`: the f469-disco
+simulator and stock builds, each at the default and 32 KB MicroPython stack
+limits. The script applies the local Unix-port patch described in
+[`patches/README.md`](./hardening-notes/scratch/s8/patches/README.md); these
+are host-side test builds, not firmware builds. The patch removes the Unix
+port's LVGL roots, so this configuration does not test the display usermod.
+
+#### Run the tests with custom MicroPython build:
+
+From the repository root, define a helper that runs MicroPython from `tests/`.
+Keep the same shell open for the commands below:
+
+```sh
+ROOT=$PWD && \
+MP="$ROOT/hardening-notes/embit-hardening/mp112/bin/micropython" && \
+mpt() { (cd "$ROOT/tests" && MICROPYPATH="$ROOT/src:$ROOT/tests" "$MP" "$@"); }
+```
+
+```sh
+mpt ./run_tests.py
+```
+
+For a diagnostic run that continues after individual test failures and prints
+per-test results, use [`mp_suite.py`](./hardening-notes/scratch/s8/mp_suite.py)
+instead:
+
+```sh
+mpt ../hardening-notes/scratch/s8/mp_suite.py
+```
+
+#### Run the integration tests (regtest Bitcoin Core and Elements):
+
+`tests/integration` signs PSBTs and PSETs with embit and has regtest nodes
+finalize and accept them. CI does not run it. It needs `bitcoind` and
+`elementsd` on `PATH`:
+
+- `bitcoind`: Bitcoin Core v29.5 with legacy-wallet support, built by
+  `bash hardening-notes/dep_build_bitcoind.sh`; see
+  [`hardening-notes/dep_bitcoind.md`](./hardening-notes/dep_bitcoind.md) for the version
+  history and the test changes it needed;
+- `elementsd`: the Elements 23.3.4 release binary; see
+  [`hardening-notes/dep_elementsd.md`](./hardening-notes/dep_elementsd.md).
+
+```sh
+export PATH="$PWD/hardening-notes/embit-hardening/elements/elements-23.3.4/bin:$PWD/hardening-notes/embit-hardening/bitcoind/bin:$PATH"
+```
+
+```sh
+(cd tests/integration && python run_tests.py)
+```
+
+```
+Ran 5 tests
+```
+
+`tests/test_psbt.py` passes against v29.5 (3 tests), and `tests/test_pset.py`
+against Elements 23.3.4 except `test_selfblind`. That test needs the
+secp256k1-zkp backend and skips without it; to run it, see
+[Point embit at a library built in the tree](#point-embit-at-a-library-built-in-the-tree).
+
+### Build distributions and inspect their contents:
+
+```sh
+uv build --sdist --wheel
 ```
 
 Inspect built package contents (latest wheel and sdist from `dist/`):

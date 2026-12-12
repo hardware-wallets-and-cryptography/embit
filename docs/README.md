@@ -86,8 +86,8 @@ print(psbt)
 ### Hardware wallets
 
 - [Specter-DIY](https://github.com/cryptoadvance/specter-diy) - airgapped hardware wallet on STM32F469NI-Discovery board (STM32)
-- [SeedSigner](https://github.com/SeedSigner/seedsigner) - airgapped hardware wallet on Raspberry Pi Zero
 - [krux](https://github.com/jreesun/krux) - airgapped hardware wallet on M5StickV developer board (RiscV)
+- ? [SeedSigner](https://github.com/SeedSigner/seedsigner) - airgapped hardware wallet on Raspberry Pi Zero
 
 ### Software wallets
 

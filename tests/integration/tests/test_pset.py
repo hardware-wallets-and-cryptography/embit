@@ -163,7 +163,7 @@ class PSETTest(TestCase):
 
     @skipUnless(
         _BLINDING_AVAILABLE,
-        "secp256k1-zkp backend unavailable",
+        "secp256k1-zkp backend unavailable; see hardening-notes/dep_elementsd.md",
     )
     def test_selfblind(self):
         path = "84h/1h/0h"

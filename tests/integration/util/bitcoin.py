@@ -33,7 +33,7 @@ class Bitcoind:
     def cmd(self):
         # -deprecatedrpc=create_bdb: Bitcoin Core 26 to 29 create legacy (BDB)
         # wallets, which test_psbt's importmulti needs, only with this flag.
-        # Bitcoin Core 30 removed legacy wallets.
+        # Bitcoin Core 30 removed legacy wallets (hardening-notes/dep_bitcoind.md).
         return f"{self.binary} -datadir={self.datadir} -regtest -fallbackfee=0.0001 -rpcuser={self.rpcuser} -rpcpassword={self.rpcpassword} -rpcport={self.rpcport} -port={self.port} -deprecatedrpc=create_bdb"
 
     @property
