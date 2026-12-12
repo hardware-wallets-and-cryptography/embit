@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A PSBTv2 output without `PSBT_OUT_AMOUNT` or `PSBT_OUT_SCRIPT` made
+  `PSBTView.vout()`, `output()`, `fee()` and signing raise `TypeError`. Both
+  `PSBT.parse()` and `PSBTView` now raise `PSBTError` for a missing,
+  duplicated or non-8-byte amount and a missing or duplicated script; `PSBT`
+  used the last of two amounts and `PSBTView` the first. `PSBT.parse()` also
+  requires each PSBTv2 input's previous txid and output index, as `PSBTView`
+  already did. Liquid `PSET` outputs may still omit both fields, as Elements
+  allows for blinded and fee outputs.
 - A Taproot BIP32 derivation in a PSBT input or output could declare up to
   2^64 - 1 leaf hashes and keep parsing in a loop of empty reads. Parsing now
   stops with `PSBTError` at the first missing hash.

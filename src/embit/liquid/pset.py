@@ -507,6 +507,9 @@ class PSET(PSBT):
     TX_CLS = LTransaction
     # Elements commitments differ from BIP341: requested checks stay strict
     _WITNESS_ONLY_TAPROOT = False
+    # Elements: PSBT_OUT_AMOUNT is optional once an output is blinded and
+    # PSBT_OUT_SCRIPT for fee outputs (doc/pset.mediawiki)
+    _V2_OUTPUT_FIELDS_REQUIRED = False
 
     def unblind(self, blinding_key):
         for inp in self.inputs:
