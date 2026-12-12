@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ValueError` before anything is read for them. They used to raise
   `OverflowError` or request the declared length from the stream.
 
+### Fixed
+
+- A Taproot BIP32 derivation in a PSBT input or output could declare up to
+  2^64 - 1 leaf hashes and keep parsing in a loop of empty reads. Parsing now
+  stops with `PSBTError` at the first missing hash.
+
 ## [Unreleased] – 2026-12-11
 
 ### Added
