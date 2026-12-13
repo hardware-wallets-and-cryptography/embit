@@ -7,7 +7,7 @@ returned an unusable value.
 
 from unittest import TestCase
 
-from embit import base58
+from embit import base58, ec
 from embit.base import EmbitError
 from embit.bip32 import HARDENED_INDEX, HDError, HDKey, parse_path
 from embit.descriptor import Descriptor
@@ -70,3 +70,14 @@ class RegressionTest(TestCase):
         for index in (-1, 2**32):
             with self.assertRaises(HDError):
                 key.child(index)
+
+    def test_signature_short_input(self):
+        """ec.Signature.read_from() indexed a short read: IndexError."""
+        sig = ec.PrivateKey(b"\x11" * 32).sign(b"\x22" * 32).serialize()
+        self.assertEqual(ec.Signature.parse(sig).serialize(), sig)
+        for n in range(len(sig)):
+            with self.assertRaises((ec.ECError, ValueError)):
+                ec.Signature.parse(sig[:n])
+        for n in (0, 1):
+            with self.assertRaises(ec.ECError):
+                ec.Signature.parse(sig[:n])
