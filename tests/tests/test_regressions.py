@@ -5,6 +5,7 @@ an exception outside the error contract (EmbitError or ValueError), hung or
 returned an unusable value.
 """
 
+from binascii import hexlify
 from unittest import TestCase
 
 from embit import base58, ec
@@ -12,6 +13,7 @@ from embit.base import EmbitError
 from embit.bip32 import HARDENED_INDEX, HDError, HDKey, parse_path
 from embit.descriptor import Descriptor
 from embit.descriptor.errors import DescriptorError
+from embit.script import address_to_scriptpubkey
 
 XPUB = (
     "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Ru"
@@ -81,3 +83,19 @@ class RegressionTest(TestCase):
         for n in (0, 1):
             with self.assertRaises(ec.ECError):
                 ec.Signature.parse(sig[:n])
+
+    def test_base58_address_prefix_and_length(self):
+        """D8: unknown prefixes returned None, any payload length went into
+        the script."""
+        h = bytes(range(20))
+        for prefix, script in ((b"\x00", "76a914%s88ac"), (b"\xc4", "a914%s87")):
+            addr = base58.encode_check(prefix + h)
+            sc = address_to_scriptpubkey(addr)
+            self.assertEqual(hexlify(sc.data).decode(), script % hexlify(h).decode())
+            for payload in (prefix, prefix + h[:5], prefix + h + b"\x00"):
+                with self.assertRaises(EmbitError):
+                    address_to_scriptpubkey(base58.encode_check(payload))
+        # Litecoin's p2pkh prefix and an empty payload
+        for payload in (b"\x30" + h, b""):
+            with self.assertRaises(EmbitError):
+                address_to_scriptpubkey(base58.encode_check(payload))

@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raised `IndexError`, and for indexes outside `[0, 2^32)` or hardened
   indexes outside `[0, 2^31)`. Those parsed before and failed on derivation
   with `OverflowError`; `-1h` was read as the non-hardened index `2^31 - 1`.
+- `script.address_to_scriptpubkey()` and `Script.from_address()` raise
+  `EmbitError` for a base58 address with an unknown version byte, which
+  returned `None`, and for a payload that is not 20 bytes, which returned a
+  malformed script.
 - `ec.Signature.parse()` and `read_from()` raise `ECError` for input shorter
   than two bytes, which raised `IndexError`.
 - `HDKey.child()` and `derive()` raise `HDError` before deriving past depth
