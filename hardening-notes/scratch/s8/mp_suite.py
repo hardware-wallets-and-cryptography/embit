@@ -10,6 +10,7 @@ cd <tree>/tests && MICROPYPATH=<tree>/src:<tree>/tests \\
 module defaults to "tests" (the package run_tests.py runs).
 """
 
+import gc
 import sys
 import unittest
 
@@ -28,6 +29,8 @@ for cname in sorted(dir(m)):
     for name in sorted(dir(c)):
         if not name.startswith("test") or (only and name not in only):
             continue
+        o = None
+        gc.collect()
         o = c()
         getattr(o, "setUp", lambda: None)()
         try:
