@@ -8,7 +8,10 @@ returned an unusable value.
 from unittest import TestCase
 
 from embit import base58
-from embit.bip32 import HDError, HDKey
+from embit.base import EmbitError
+from embit.bip32 import HARDENED_INDEX, HDError, HDKey, parse_path
+from embit.descriptor import Descriptor
+from embit.descriptor.errors import DescriptorError
 
 XPUB = (
     "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Ru"
@@ -26,3 +29,28 @@ class RegressionTest(TestCase):
                 HDKey.parse(raw[:n])
             with self.assertRaises(HDError):
                 HDKey.from_base58(base58.encode_check(raw[:n]))
+
+    def test_empty_derivation_element(self):
+        """D5: IndexError for an empty element in a derivation path."""
+        for path in ("m//1", "/", "", "m/0//1", "m/h/1"):
+            with self.assertRaises((HDError, ValueError)):
+                parse_path(path)
+        self.assertEqual(parse_path("m/"), [])
+        for der in ("/0//1", "//*", "/<0;;1>/*", "/<>/*", "/0/"):
+            with self.assertRaises(DescriptorError):
+                Descriptor.from_string("wpkh(%s%s)" % (XPUB, der))
+        with self.assertRaises(EmbitError):
+            Descriptor.from_string("wpkh([deadbeef//1]%s)" % XPUB)
+
+    def test_derivation_index_range(self):
+        """Out-of-range indexes used to parse and fail later with OverflowError,
+        and -1h became the non-hardened index 2^31 - 1."""
+        for path in ("m/-1", "m/-1h", "m/2147483648h", "m/4294967296"):
+            with self.assertRaises(HDError):
+                parse_path(path)
+        root = HDKey.from_base58(XPUB)
+        with self.assertRaises(HDError):
+            root.derive("m/-1")
+        self.assertEqual(parse_path("m/2147483647h/4294967295"), [2**32 - 1] * 2)
+        # a non-hardened index in the hardened range keeps working
+        self.assertEqual(parse_path("m/2147483648"), [HARDENED_INDEX])
