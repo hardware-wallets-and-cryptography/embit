@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   non-zero padding bits, and `ValueError` for shares shorter than 20 words
   (which raised `IndexError`) or with more than 8 bits of padding (which were
   accepted), as SLIP-0039 requires.
+- `slip39.ShareSet` and `ShareSet.recover_mnemonic()` raise `ValueError`
+  instead of `TypeError` for shares with different identifiers or iteration
+  exponents, and `ValueError` for an empty list of shares, which raised
+  `IndexError`.
 - `script.address_to_scriptpubkey()` and `Script.from_address()` raise
   `EmbitError` for a base58 address with an unknown version byte, which
   returned `None`, and for a payload that is not 20 bytes, which returned a
@@ -57,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `slip39.ShareSet.recover()` raised `IndexError` for a share whose group
+  index is not below the group count. The group index is the share's x
+  coordinate, which the SLIP-0039 reference implementation accepts.
 - `script.address_to_scriptpubkey()` accepts all-uppercase bech32 and bech32m
   addresses, which BIP173 allows and which were rejected with `EmbitError`.
 - A PSBTv2 output without `PSBT_OUT_AMOUNT` or `PSBT_OUT_SCRIPT` made
