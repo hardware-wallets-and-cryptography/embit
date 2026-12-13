@@ -12,13 +12,34 @@ R=<repo>; cd /tmp && MICROPYPATH=$R/tests/tests:$R/tests:$R/src:$R/hardening-not
 
 The shim's ECDSA verification needs int.bit_length(), which MicroPython lacks,
 so tests that verify ECDSA signatures can't run this way.
+
+Exits 0 only if every named test ran and passed. It stops at the first
+failure, skip or unknown name with a non-zero exit, and exits 2 if no test
+is named.
 """
 
 import sys
 
 import test_regressions
+from unittest import SkipTest
+
+names = sys.argv[1:]
+if not names:
+    print("usage: mp_regressions.py test_name ...")
+    sys.exit(2)
 
 t = test_regressions.RegressionTest()
-for name in sys.argv[1:]:
-    getattr(t, name)()
+for name in names:
+    if not name.startswith("test"):
+        raise ValueError("not a test method: %s" % name)
+    method = getattr(t, name)
+    getattr(t, "setUp", lambda: None)()
+    try:
+        method()
+    except SkipTest as e:
+        print(name, "skipped:", e.args[0] if e.args else "")
+        sys.exit(1)
+    finally:
+        getattr(t, "tearDown", lambda: None)()
     print(name, "passed")
+print("%d passed" % len(names))
