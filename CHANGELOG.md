@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `script.address_to_scriptpubkey()` accepts all-uppercase bech32 and bech32m
+  addresses, which BIP173 allows and which were rejected with `EmbitError`.
 - A PSBTv2 output without `PSBT_OUT_AMOUNT` or `PSBT_OUT_SCRIPT` made
   `PSBTView.vout()`, `output()`, `fee()` and signing raise `TypeError`. Both
   `PSBT.parse()` and `PSBTView` now raise `PSBTError` for a missing,
