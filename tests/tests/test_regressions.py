@@ -54,3 +54,19 @@ class RegressionTest(TestCase):
         self.assertEqual(parse_path("m/2147483647h/4294967295"), [2**32 - 1] * 2)
         # a non-hardened index in the hardened range keeps working
         self.assertEqual(parse_path("m/2147483648"), [HARDENED_INDEX])
+
+    def test_derivation_depth_and_index(self):
+        """D12: depth 256 raised ValueError from bytes([256]), only after
+        the child key was computed; a negative index raised OverflowError."""
+        key = HDKey.from_base58(XPUB)
+        key.depth = 254
+        child = key.child(7)
+        self.assertEqual(child.depth, 255)
+        for parent in (child, HDKey.parse(child.serialize())):
+            with self.assertRaises(HDError):
+                parent.child(0)
+            with self.assertRaises(HDError):
+                parent.derive([0])
+        for index in (-1, 2**32):
+            with self.assertRaises(HDError):
+                key.child(index)

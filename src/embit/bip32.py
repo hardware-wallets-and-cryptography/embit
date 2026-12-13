@@ -184,8 +184,11 @@ class HDKey(EmbitKey):
 
     def child(self, index: int, hardened: bool = False):
         """Derives a child HDKey"""
-        if index > 0xFFFFFFFF:
-            raise HDError("Index should be less than 2^32")
+        if index < 0 or index > 0xFFFFFFFF:
+            raise HDError("Index should be in range [0, 2^32)")
+        # depth is serialized in one byte
+        if self.depth >= 255:
+            raise HDError("Can't derive deeper than 255 levels")
         if hardened and index < HARDENED_INDEX:
             index += HARDENED_INDEX
         if index >= HARDENED_INDEX:
