@@ -109,19 +109,20 @@ class HDKey(EmbitKey):
 
     @classmethod
     def read_from(cls, stream):
-        version = stream.read(4)
-        depth = stream.read(1)[0]
-        fingerprint = stream.read(4)
-        child_number = int.from_bytes(stream.read(4), "big")
-        chain_code = stream.read(32)
-        k = stream.read(33)
+        data = stream.read(78)
+        if len(data) != 78:
+            raise HDError("Extended key should be 78 bytes")
+        version = data[:4]
+        depth = data[4]
+        fingerprint = data[5:9]
+        child_number = int.from_bytes(data[9:13], "big")
+        chain_code = data[13:45]
+        k = data[45:]
         if k[0] == 0:
             key = ec.PrivateKey.parse(k[1:])
         else:
             key = ec.PublicKey.parse(k)
 
-        if len(version) < 4 or len(fingerprint) < 4 or len(chain_code) < 32:
-            raise HDError("Not enough bytes")
         hd = cls(
             key,
             chain_code,

@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `HDKey.parse()`, `read_from()`, `from_base58()` and `from_string()` raise
+  `HDError` for an extended key shorter than 78 bytes. They used to raise
+  `IndexError`, or `ECError` when only part of the key was missing.
 - `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
   of `RuntimeError` on truncated input, and reject integers that are not in
   their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's
