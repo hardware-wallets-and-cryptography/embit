@@ -14,6 +14,8 @@ from embit.bip32 import HARDENED_INDEX, HDError, HDKey, parse_path
 from embit.descriptor import Descriptor
 from embit.descriptor.errors import DescriptorError
 from embit.script import address_to_scriptpubkey
+from embit.slip39 import Share, rs1024_create_checksum
+from embit.wordlists.slip39 import SLIP39_WORDS
 
 XPUB = (
     "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Ru"
@@ -120,3 +122,31 @@ class RegressionTest(TestCase):
             # mixed case stays invalid
             with self.assertRaises(EmbitError):
                 address_to_scriptpubkey(addr[:3].lower() + addr[3:])
+
+    def test_slip39_share_length(self):
+        """Shares with a valid checksum but too few words raised IndexError,
+        more than 8 bits of padding were accepted and bad padding raised
+        SyntaxError."""
+        share = (
+            "duckling enlarge academic academic agency result length solution "
+            "fridge kidney coal piece deal husband erode duke ajar critical "
+            "decision keyboard"
+        )
+        self.assertEqual(Share.parse(share).mnemonic(), share)
+        data = [SLIP39_WORDS.index(w) for w in share.split()[:-3]]
+
+        def mnemonic(data):
+            indices = data + rs1024_create_checksum(b"shamir", data)
+            return " ".join(SLIP39_WORDS[i] for i in indices)
+
+        for bad in (
+            [],
+            data[:4],
+            data[:-1],
+            # a zero word: valid padding bits, but 12 of them
+            data[:4] + [0] + data[4:],
+            # a non-zero padding bit
+            data[:4] + [data[4] | 512] + data[5:],
+        ):
+            with self.assertRaises(ValueError):
+                Share.parse(mnemonic(bad))
