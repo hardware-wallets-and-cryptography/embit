@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Liquid PSET issuance value, inflation keys amount and input value fields
+  must be 8 bytes and the output blinder index 4 bytes; longer values parsed
+  and then failed to serialize with `OverflowError`. They raise `PSBTError`.
 - Liquid `LTransaction.parse()`, `read_from()` and `read_vout()` accepted
   truncated fixed-size fields and proofs, returning a transaction that does not
   serialize back to its input. They raise `TransactionError` now, also for a

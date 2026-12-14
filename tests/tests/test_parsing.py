@@ -14,6 +14,7 @@ from embit.descriptor.miniscript import MAX_MINISCRIPT_DEPTH
 from embit.descriptor.taptree import MAX_TAPTREE_DEPTH
 from embit.psbt import CompressMode, InputScope, OutputScope, PSBT, PSBTError
 from embit.psbtview import GlobalTransactionView, PSBTView
+from embit.liquid.pset import LInputScope, LOutputScope
 from embit.liquid.psetview import GlobalLTransactionView, PSETView
 from embit.liquid.transaction import (
     LTransaction,
@@ -293,6 +294,26 @@ class ParsingTest(TestCase):
         for flag in (b"\x02", b"\xff"):
             with self.assertRaises(TransactionError):
                 LTransaction.parse(raw[:4] + flag + raw[5:])
+
+    def test_pset_integer_fields_have_fixed_sizes(self):
+        # Integers of any length were accepted; longer than their field they
+        # failed to serialize with OverflowError.
+        for cls, key, size in (
+            (LInputScope, b"\xfc\x08elements\x00", 8),
+            (LInputScope, b"\xfc\x04pset\x00", 8),
+            (LInputScope, b"\xfc\x04pset\x0a", 8),
+            (LOutputScope, b"\xfc\x04pset\x08", 4),
+        ):
+            for length in (0, size - 1, size + 1):
+                stream = BytesIO(compact.to_bytes(length) + b"\xff" * length)
+                with self.assertRaises(PSBTError):
+                    cls().read_value(stream, key)
+            value = compact.to_bytes(size) + b"\x07" * size
+            scope = cls()
+            scope.read_value(BytesIO(value), key)
+            self.assertTrue(
+                compact.to_bytes(len(key)) + key + value in scope.serialize()
+            )
 
     def test_witness(self):
         for items in ([], [b""], [b"", b"abc", b""]):
