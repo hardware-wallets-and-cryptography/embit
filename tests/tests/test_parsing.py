@@ -6,7 +6,7 @@ from hashlib import sha256
 from io import BytesIO
 from unittest import TestCase
 
-from embit import compact
+from embit import base58, bech32, bip39, compact
 from embit.base import EmbitError
 from embit.descriptor import Descriptor
 from embit.descriptor.errors import DescriptorError
@@ -24,7 +24,7 @@ from embit.liquid.transaction import (
     RangeProof,
     TxOutWitness,
 )
-from embit.script import Script, Witness
+from embit.script import Script, Witness, address_to_scriptpubkey
 from embit.transaction import (
     Transaction,
     TransactionError,
@@ -314,6 +314,33 @@ class ParsingTest(TestCase):
             self.assertTrue(
                 compact.to_bytes(len(key)) + key + value in scope.serialize()
             )
+
+    def test_megabyte_strings_are_bounded(self):
+        # Base58 decoding is quadratic: a 1 MB address took minutes.
+        # A megabyte string doesn't fit MicroPython's heap; at 50 KB base58
+        # decoding took about 6 s there.
+        length = 50000 if MICROPYTHON else 1000000
+        for parse, prefix, filler, suffix in (
+            (base58.decode, "", "z", ""),
+            (base58.decode_check, "", "2", ""),
+            (address_to_scriptpubkey, "bc1", "q", ""),
+            (address_to_scriptpubkey, "1", "z", ""),
+            (lambda s: bech32.decode("bc", s), "bc1", "q", ""),
+            (bip39.mnemonic_to_bytes, "", "abandon ", ""),
+        ):
+            # one string at a time, as MicroPython's heap can't hold them all
+            s = prefix + filler * (length // len(filler)) + suffix
+            start = clock()
+            try:
+                parse(s)
+            except (EmbitError, ValueError):
+                pass
+            self.assertTrue(clock() - start < 1)
+        # the limit is far above the longest standard object, an xpub
+        s = "z" * base58.MAX_DECODE_LENGTH
+        self.assertEqual(base58.encode(base58.decode(s)), s)
+        with self.assertRaises(ValueError):
+            base58.decode(s + "z")
 
     def test_witness(self):
         for items in ([], [b""], [b"", b"abc", b""]):

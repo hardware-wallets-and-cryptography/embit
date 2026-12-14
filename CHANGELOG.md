@@ -12,9 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `compact.MAX_SIZE` (`0x02000000`, as in Bitcoin Core) and
   `compact.read_size()`, which reads a length or count and checks it against
   `MAX_SIZE`.
+- `base58.MAX_DECODE_LENGTH` (1000 characters).
 
 ### Changed
 
+- `base58.decode()` and everything decoding base58 (keys, WIF, addresses)
+  raise `ValueError` for strings longer than `base58.MAX_DECODE_LENGTH`
+  instead of decoding them in quadratic time: a 1 MB address took minutes.
 - `HDKey.parse()`, `read_from()`, `from_base58()` and `from_string()` raise
   `HDError` for an extended key shorter than 78 bytes. They used to raise
   `IndexError`, or `ECError` when only part of the key was missing.
