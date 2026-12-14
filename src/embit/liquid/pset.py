@@ -100,7 +100,7 @@ class LInputScope(InputScope):
                 self.utxo.script_pubkey,
             )
         # failed to unblind
-        except:
+        except Exception:
             return
         # verify
         gen = secp256k1.generator_generate_blinded(asset, in_abf)

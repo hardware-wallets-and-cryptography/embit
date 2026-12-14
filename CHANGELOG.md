@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Bare `except:` clauses (backend detection, `repr()`, Liquid unblinding)
+  also caught `KeyboardInterrupt` and `SystemExit`; they catch `ImportError` or
+  `Exception` now.
 - Mutable default arguments were shared between instances: every
   `InputScope()`, `OutputScope()`, `PSBT()` and Liquid scope created without
   `unknown` used the same dict, so an unknown key parsed into one made the next
