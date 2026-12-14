@@ -61,6 +61,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Mutable default arguments were shared between instances: every
+  `InputScope()`, `OutputScope()`, `PSBT()` and Liquid scope created without
+  `unknown` used the same dict, so an unknown key parsed into one made the next
+  report "Duplicated key", and `Transaction()` instances shared their `vin` and
+  `vout` lists, and `AllowedDerivation` shared its default indexes. Defaults
+  are created per instance now.
 - `slip39.Share.mnemonic()` padded 160- and 240-bit shares, whose value needs
   no padding, with an extra 10-bit word, producing a mnemonic that does not
   parse. The 128- and 256-bit shares that `ShareSet.generate_shares()` creates
