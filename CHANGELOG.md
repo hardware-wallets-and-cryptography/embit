@@ -61,6 +61,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `slip39.Share.mnemonic()` padded 160- and 240-bit shares, whose value needs
+  no padding, with an extra 10-bit word, producing a mnemonic that does not
+  parse. The 128- and 256-bit shares that `ShareSet.generate_shares()` creates
+  are unchanged.
 - Liquid PSET issuance value, inflation keys amount and input value fields
   must be 8 bytes and the output blinder index 4 bytes; longer values parsed
   and then failed to serialize with `OverflowError`. They raise `PSBTError`.

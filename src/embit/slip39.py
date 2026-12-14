@@ -145,7 +145,8 @@ class Share:
         all_bits |= self.member_index
         all_bits <<= 4
         all_bits |= self.member_threshold - 1
-        padding = 10 - self.share_bit_length % 10
+        # bits that fill the value up to whole 10-bit words, none for 160 bits
+        padding = (10 - self.share_bit_length % 10) % 10
         all_bits <<= padding + self.share_bit_length
         all_bits |= self.value
         num_words = 4 + (padding + self.share_bit_length) // 10
