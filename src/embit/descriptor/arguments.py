@@ -455,17 +455,28 @@ class KeyHash(Key):
 
 
 class Number(DescriptorBase):
+    # Miniscript numbers are thresholds and timelocks, all below 2^31 (BIP 379)
+    MAX = 0x7FFFFFFF
+
     def __init__(self, num):
         self.num = num
 
     @classmethod
     def read_from(cls, s, taproot=False):
         num = 0
+        digits = 0
         char = s.read(1)
-        while char in b"0123456789":
-            num = 10 * num + int(char.decode())
+        while len(char) == 1 and char in b"0123456789":
+            num = 10 * num + char[0] - 48
+            digits += 1
+            # stop early: growing num digit by digit takes quadratic time
+            if num > cls.MAX:
+                raise ArgumentError("Number is larger than %d" % cls.MAX)
             char = s.read(1)
-        s.seek(-1, 1)
+        if len(char) == 1:
+            s.seek(-1, 1)
+        if digits == 0:
+            raise ArgumentError("Expected a number")
         return cls(num)
 
     def compile(self):

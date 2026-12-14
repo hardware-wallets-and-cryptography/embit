@@ -250,3 +250,14 @@ class RegressionTest(TestCase):
             misc.urandom = urandom
         self.assertEqual(secret, b"\x01" * 31 + b"\x02")
         self.assertTrue(key.generate_privkey() != key.generate_privkey())
+
+    def test_miniscript_numbers(self):
+        """An empty number was read as 0, so tr(K,older()) parsed as older(0);
+        out-of-range numbers parsed and only some were rejected later."""
+        key = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        for ms in ("older()", "after()", "older(2147483648)", "older(1x)"):
+            for desc in ("wsh(%s)" % ms, "tr(%s,%s)" % (key, ms)):
+                with self.assertRaises(DescriptorError):
+                    Descriptor.from_string(desc)
+        desc = Descriptor.from_string("wsh(older(000002147483647))")
+        self.assertEqual(str(desc), "wsh(older(2147483647))")
