@@ -49,10 +49,10 @@ def skip_commitment(stream):
     if c == b"\x00":  # None
         return 1
     if c == b"\x01":  # unconfidential
-        r = stream.seek(8, 1)
+        stream.seek(8, 1)
         return 9
     # confidential
-    r = stream.seek(32, 1)
+    stream.seek(32, 1)
     return 33
 
 
@@ -116,9 +116,8 @@ class GlobalLTransactionView(GlobalTransactionView):
         if self.stream.read(1) != b"\x00":
             raise PSBTError("Global transaction input has a non-empty scriptSig")
         self.stream.seek(4, 1)  # sequence
-        is_pegin = False
+        # the peg-in flag (bit 30) adds no fields, the issuance flag (bit 31) does
         if vout != 0xFFFFFFFF:
-            is_pegin = vout & (1 << 30) != 0
             has_issuance = vout & (1 << 31) != 0
             if has_issuance:
                 self.stream.seek(32 + 32, 1)  # nonce, entropy
@@ -315,7 +314,7 @@ class PSETView(PSBTView):
         h.update(inp.sequence.to_bytes(4, "little"))
         if inp.has_issuance:
             inp.asset_issuance.hash_to(h)
-        if not (sh in [SIGHASH.NONE, SIGHASH.SINGLE]):
+        if sh not in [SIGHASH.NONE, SIGHASH.SINGLE]:
             h.update(hashlib.sha256(self.hash_outputs()).digest())
             if hash_rangeproofs:
                 h.update(hashlib.sha256(self.hash_rangeproofs()).digest())

@@ -29,7 +29,8 @@ from .transaction import (
     unblind,
 )
 from . import slip77
-import hashlib, gc
+import hashlib
+import gc
 
 # Names that `from ..psbt import *` used to bring in: they stay importable
 # from this module.
