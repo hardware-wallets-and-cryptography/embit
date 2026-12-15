@@ -288,6 +288,29 @@ class ParsingTest(TestCase):
             self.assertEqual(leaves, [bytes(32)])
             self.assertEqual((der.fingerprint, der.derivation), (origin[:4], [0]))
 
+    def test_psbt_keys_are_unique(self):
+        # BIP174: a PSBT with a duplicate key is invalid, and Bitcoin Core
+        # rejects it. These fields kept the first or the last value; a
+        # compressed input kept the last previous transaction.
+        derivation = b"\x00\x01\x02\x03\x04" + bytes(4)
+        prev = self.transaction()
+        compressed = {
+            "vin": TransactionInput(prev.txid(), 0),
+            "compress": CompressMode.CLEAR_ALL,
+        }
+        for cls, key, value, kwargs in (
+            (InputScope, b"\x16" + XONLY, derivation, {}),
+            (InputScope, b"\x17", XONLY, {}),
+            (InputScope, b"\x18", bytes(32), {}),
+            (OutputScope, b"\x05", XONLY, {}),
+            (OutputScope, b"\x07" + XONLY, derivation, {}),
+            (InputScope, b"\x00", prev.serialize(), compressed),
+        ):
+            field = key_value(key, value)
+            cls.read_from(BytesIO(field + b"\x00"), **kwargs)
+            with self.assertRaises(PSBTError):
+                cls.read_from(BytesIO(field + field + b"\x00"), **kwargs)
+
     def test_miniscript_nesting_is_bounded(self):
         # Every level recursed while parsing, verifying and compiling: depth
         # 1000 raised RecursionError, and far less overflows MicroPython.

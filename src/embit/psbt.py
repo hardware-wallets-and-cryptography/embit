@@ -458,7 +458,8 @@ class InputScope(PSBTScope):
         if k[0] == 0x00:
             if len(k) != 1:
                 raise PSBTError("Invalid non-witness utxo key")
-            elif self.non_witness_utxo is not None:
+            # compressed, only its output and hash are kept
+            elif self.non_witness_utxo is not None or self._txhash is not None:
                 raise PSBTError("Duplicated utxo value")
             else:
                 length = compact.read_size(stream)
@@ -609,19 +610,24 @@ class InputScope(PSBTScope):
         # PSBT_IN_TAP_BIP32_DERIVATION
         elif k[0] == 0x16:
             pub = ec.PublicKey.from_xonly(k[1:])
-            if pub not in self.taproot_bip32_derivations:
-                self.taproot_bip32_derivations[pub] = _read_tap_derivation(v)
+            if pub in self.taproot_bip32_derivations:
+                raise PSBTError("Duplicated taproot derivation path")
+            self.taproot_bip32_derivations[pub] = _read_tap_derivation(v)
 
         # PSBT_IN_TAP_INTERNAL_KEY
         elif k[0] == 0x17:
             if len(k) != 1:
                 raise PSBTError("Invalid taproot internal key key")
+            if self.taproot_internal_key is not None:
+                raise PSBTError("Duplicated taproot internal key")
             self.taproot_internal_key = ec.PublicKey.from_xonly(v)
 
         # PSBT_IN_TAP_MERKLE_ROOT
         elif k[0] == 0x18:
             if len(k) != 1:
                 raise PSBTError("Invalid taproot merkle root key")
+            if self.taproot_merkle_root is not None:
+                raise PSBTError("Duplicated taproot merkle root")
             if len(v) != 32:
                 raise PSBTError("Invalid taproot merkle root length")
             self.taproot_merkle_root = v
@@ -816,13 +822,16 @@ class OutputScope(PSBTScope):
         elif k[0] == 0x05:
             if len(k) != 1:
                 raise PSBTError("Invalid taproot internal key key")
+            if self.taproot_internal_key is not None:
+                raise PSBTError("Duplicated taproot internal key")
             self.taproot_internal_key = ec.PublicKey.from_xonly(v)
 
         # PSBT_OUT_TAP_BIP32_DERIVATION
         elif k[0] == 0x07:
             pub = ec.PublicKey.from_xonly(k[1:])
-            if pub not in self.taproot_bip32_derivations:
-                self.taproot_bip32_derivations[pub] = _read_tap_derivation(v)
+            if pub in self.taproot_bip32_derivations:
+                raise PSBTError("Duplicated taproot derivation path")
+            self.taproot_bip32_derivations[pub] = _read_tap_derivation(v)
 
         else:
             if k in self.unknown:

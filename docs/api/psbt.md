@@ -53,6 +53,10 @@ its value must end with a leaf version. `PSBT_IN_TAP_INTERNAL_KEY`,
 `PSBT_IN_TAP_MERKLE_ROOT` and `PSBT_OUT_TAP_INTERNAL_KEY` keys have no key
 data, and the Merkle root is 32 bytes. Otherwise parsing raises `PSBTError`.
 
+As BIP174 requires, a key may appear only once in each input and output map; a
+duplicate raises `PSBTError`. Compressed parsing doesn't check the fields it
+drops (partial signatures and final scripts) for duplicates.
+
 `InputScope.signing_script` checks redeem/witness-script commitments. These
 checks prevent substituting a script inconsistent with the supplied UTXO, but
 do not authenticate a witness-only amount.
