@@ -98,9 +98,12 @@ def _validate_global_fields(version, has_tx, fields):
     for key in _GLOBAL_COUNT_FIELDS:
         if key in fields:
             try:
-                compact.from_bytes(fields[key])
+                count = compact.from_bytes(fields[key])
             except ValueError as e:
                 raise PSBTError("Invalid global count") from e
+            # like every count Bitcoin Core reads with ReadCompactSize()
+            if count > compact.MAX_SIZE:
+                raise PSBTError("Invalid global count")
 
 
 def ser_string(stream, s: bytes) -> int:
@@ -1029,7 +1032,29 @@ class PSBT(EmbitBase):
                 unknown[key] = value
 
         _validate_global_fields(version, tx is not None, unknown)
+        if tx is None:
+            # PSBTv2 counts are only declared: scopes are created as they are
+            # read, so a large count fails at the end of the stream instead
+            # of allocating a scope per declared input or output first
+            num_inputs = compact.from_bytes(unknown.pop(b"\x04"))
+            num_outputs = compact.from_bytes(unknown.pop(b"\x05"))
         psbt = cls(tx, unknown, version=version)
+        if tx is None:
+            vin, vout = cls.PSBTIN_CLS().vin, cls.PSBTOUT_CLS().vout
+            for _ in range(num_inputs):
+                psbt.inputs.append(
+                    cls.PSBTIN_CLS.read_from(
+                        stream, compress=compress, vin=vin, version=version
+                    )
+                )
+            for _ in range(num_outputs):
+                psbt.outputs.append(
+                    cls.PSBTOUT_CLS.read_from(
+                        stream, compress=compress, vout=vout, version=version
+                    )
+                )
+            cls._check_v2_scopes(psbt)
+            return psbt
         # input scopes
         for i, vin in enumerate(psbt.tx.vin):
             psbt.inputs[i] = cls.PSBTIN_CLS.read_from(
@@ -1040,8 +1065,6 @@ class PSBT(EmbitBase):
             psbt.outputs[i] = cls.PSBTOUT_CLS.read_from(
                 stream, compress=compress, vout=vout, version=version
             )
-        if version == 2:
-            cls._check_v2_scopes(psbt)
         return psbt
 
     @classmethod

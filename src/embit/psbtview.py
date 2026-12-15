@@ -471,6 +471,8 @@ class PSBTView:
         ):
             return
         utxos = []
+        # every scope is read before anything is allocated per declared input
+        self._pin_inputs()
         facts = bytearray(self.num_inputs) if verify else None
         for i in range(self.num_inputs):
             inp = self.input(i)
