@@ -93,6 +93,28 @@ class RegressionTest(TestCase):
             with self.assertRaises(ec.ECError):
                 ec.Signature.parse(sig[:n])
 
+    def test_pubkey_coordinates_are_below_the_field_size(self):
+        """A coordinate of p or more is no field element, and libsecp256k1
+        refuses it. The pure-Python backend reduced it mod p, so BIP340's
+        key "exceeds the field size" parsed as a different key."""
+        p = 2**256 - 2**32 - 977
+        # (1, y) and (x, 1) are on the curve: y^2 = 1 + 7 and x^3 = 1 - 7. The
+        # roots are pow(8, (p + 1) // 4, p) and pow(p - 6, (p + 2) // 9, p),
+        # which MicroPython 1.12 doesn't compute correctly.
+        y = 0x4218F20AE6C646B363DB68605822FB14264CA8D2587FDD6FBC750D587E76A7EE
+        x = 0x1FE1E5EF3FCEB5C135AB7741333CE5A6E80D68167653F6B2B24BCBCFAAAFF507
+        self.assertEqual(y * y % p, 8)
+        self.assertEqual((x * x * x + 7) % p, 1)
+        one, over = (1).to_bytes(32, "big"), (1 + p).to_bytes(32, "big")
+        y, x = y.to_bytes(32, "big"), x.to_bytes(32, "big")
+        for sec in (b"\x04" + one + y, b"\x04" + x + one, b"\x02" + one):
+            self.assertEqual(ec.PublicKey.parse(sec).sec(), sec)
+        for sec in (b"\x04" + over + y, b"\x04" + x + over, b"\x02" + over):
+            with self.assertRaises(ec.ECError):
+                ec.PublicKey.parse(sec)
+        with self.assertRaises(ec.ECError):
+            ec.PublicKey.from_xonly(over)
+
     def test_base58_address_prefix_and_length(self):
         """D8: unknown prefixes returned None, any payload length went into
         the script."""
