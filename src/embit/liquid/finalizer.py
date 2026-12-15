@@ -1,6 +1,10 @@
 from .. import ec
 from ..script import Witness, Script
-from .transaction import TxOutWitness, Proof, LTransaction
+from .transaction import LTransaction
+
+# Imported here before without being used: they stay importable from this
+# module.
+from .transaction import Proof as Proof, TxOutWitness as TxOutWitness
 
 
 def parse_multisig(sc):
