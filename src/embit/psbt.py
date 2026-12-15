@@ -105,8 +105,8 @@ def _validate_global_fields(version, has_tx, fields):
         if key in fields:
             try:
                 count = compact.from_bytes(fields[key])
-            except ValueError as e:
-                raise PSBTError("Invalid global count") from e
+            except ValueError:
+                raise PSBTError("Invalid global count") from None
             # like every count Bitcoin Core reads with ReadCompactSize()
             if count > compact.MAX_SIZE:
                 raise PSBTError("Invalid global count")
