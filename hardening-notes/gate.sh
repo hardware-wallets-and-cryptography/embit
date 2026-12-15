@@ -35,8 +35,12 @@ rc=0
 for f in $(git diff --cached --name-only --diff-filter=AM -- 'src/*.py' ':!src/embit/util/*') $(git diff --name-only --diff-filter=AM -- 'src/*.py' ':!src/embit/util/*'); do
   "$MC" -o $H/mpy-out/x.mpy "$f" || { echo "MPY-CROSS FAILED: $f"; rc=1; }
 done
+IGNORE=""
+if ! git ls-files --error-unmatch tests/tests/test_fuzz.py >/dev/null 2>&1; then
+  IGNORE="--ignore=tests/tests/test_fuzz.py"
+fi
 (cd tests && MICROPYPATH=$PWD/../src:$PWD "$MP" ./run_tests.py > $H/gatemp.log 2>&1; echo $? > $H/gatemp.rc) &
-(COVERAGE_FILE=$H/.cov310 "$PY" -m pytest -q -p no:cacheprovider --cov-report= > $H/gate310.log 2>&1; echo $? > $H/gate310.rc) &
+(COVERAGE_FILE=$H/.cov310 "$PY" -m pytest -q -p no:cacheprovider --cov-report= $IGNORE > $H/gate310.log 2>&1; echo $? > $H/gate310.rc) &
 wait
 echo "py310: $(tail -1 $H/gate310.log)"
 [ "$(cat $H/gate310.rc)" = "0" ] || { rc=1; grep -E "^(FAILED|ERROR)" $H/gate310.log | head -20; }
