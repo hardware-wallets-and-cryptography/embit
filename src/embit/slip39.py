@@ -266,7 +266,7 @@ class ShareSet:
     def recover(self, passphrase=b""):
         """recover a shared secret from the current group of shares"""
         # group by group index, an x coordinate that may exceed group_count
-        groups = {}
+        groups = {}  # type: dict[int, list[Share]]
         for share in self.shares:
             groups.setdefault(share.group_index, []).append(share)
         # gather share data of each group
