@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MAX_P2SH_SCRIPT_SIZE` (520) and `MAX_P2WSH_SCRIPT_SIZE` (3600) in
   `embit.descriptor.descriptor`, the largest `sh()` and `wsh()` scripts a
   descriptor may compile to.
+- `descriptor.checksum.check_checksum()`, which checks a descriptor's BIP380
+  checksum, if it has one, and returns the descriptor without it.
 
 ### Changed
 
@@ -97,6 +99,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than 3600 bytes raise `DescriptorError`, as in Bitcoin Core. Funds sent to
   such a P2SH output can never be spent, and spending such a P2WSH output is
   not relayed.
+- `Descriptor.from_string()` checks the checksum after `#`, as BIP380 and
+  Bitcoin Core's `CheckChecksum()` require, and raises `DescriptorError` when
+  it does not match the descriptor, is not 8 characters long or follows a
+  second `#`. Anything after `#` used to be ignored, so a descriptor changed
+  after its checksum was computed still parsed. Descriptors without a
+  checksum parse as before. The new `descriptor.checksum.check_checksum()`
+  runs the check on its own.
 - `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
   of `RuntimeError` on truncated input, and reject integers that are not in
   their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's
