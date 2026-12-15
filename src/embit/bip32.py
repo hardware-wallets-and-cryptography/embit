@@ -270,7 +270,7 @@ def detect_version(path, default="xprv", network=None) -> bytes:
     if isinstance(path, str):
         path = parse_path(path)
     if len(path) == 0:
-        return network[key]
+        return net[key]
     if path[0] == HARDENED_INDEX + 84:
         key = "z" + default[1:]
     elif path[0] == HARDENED_INDEX + 49:

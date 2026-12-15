@@ -6,17 +6,18 @@ returned an unusable value.
 """
 
 import sys
-from binascii import hexlify
+from binascii import hexlify, unhexlify
 from io import BytesIO
 from unittest import TestCase
 
 from embit import base58, bech32, ec
 from embit.base import EmbitBase, EmbitError
-from embit.bip32 import HARDENED_INDEX, HDError, HDKey, parse_path
+from embit.bip32 import HARDENED_INDEX, HDError, HDKey, detect_version, parse_path
 from embit.descriptor import Descriptor
 from embit.descriptor.arguments import AllowedDerivation
 from embit.descriptor.checksum import add_checksum, checksum
 from embit.descriptor.errors import DescriptorError
+from embit.networks import NETWORKS
 from embit.psbt import PSBT, InputScope, OutputScope
 from embit.script import Witness
 from embit.transaction import Transaction, TransactionInput
@@ -491,3 +492,16 @@ class RegressionTest(TestCase):
         ):
             with self.assertRaises(DescriptorError):
                 Descriptor.from_string(bad)
+
+    def test_detect_version_of_an_empty_path(self):
+        """TypeError from detect_version() for an empty path without a network."""
+        # nothing to detect: the default version of the main network, which
+        # BIP32 gives as 0488ade4 for private and 0488b21e for public keys
+        for path in ("m", []):
+            self.assertEqual(detect_version(path), unhexlify("0488ade4"))
+            self.assertEqual(
+                detect_version(path, default="xpub"), unhexlify("0488b21e")
+            )
+            self.assertEqual(
+                detect_version(path, network=NETWORKS["test"]), unhexlify("04358394")
+            )
