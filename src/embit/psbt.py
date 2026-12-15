@@ -148,6 +148,12 @@ def _check_required_locktime(key: bytes, value: bytes):
         raise PSBTError("Invalid required locktime")
 
 
+def _check_taproot_sig(value: bytes):
+    """BIP371: a Schnorr signature, with or without a sighash type byte."""
+    if len(value) != 64 and len(value) != 65:
+        raise PSBTError("Invalid taproot signature length")
+
+
 def _read_tap_derivation(value: bytes):
     """Parses a Taproot BIP32 derivation value: (leaf hashes, DerivationPath)."""
     stream = BytesIO(value)
@@ -572,6 +578,7 @@ class InputScope(PSBTScope):
                 raise PSBTError("Invalid taproot key signature key")
             if self.taproot_key_sig is not None:
                 raise PSBTError("Duplicated taproot key signature")
+            _check_taproot_sig(v)
             self.taproot_key_sig = v
 
         # PSBT_IN_TAP_SCRIPT_SIG
@@ -582,11 +589,19 @@ class InputScope(PSBTScope):
             leaf = k[33:]
             if (pub, leaf) in self.taproot_sigs:
                 raise PSBTError("Duplicated taproot sig")
+            _check_taproot_sig(v)
             self.taproot_sigs[(pub, leaf)] = v
 
         # PSBT_IN_TAP_LEAF_SCRIPT
         elif k[0] == 0x15:
             control_block = k[1:]
+            # BIP341: 33 + 32m bytes for a Merkle path of m <= 128 hashes
+            size = len(control_block)
+            if size < 33 or size > 33 + 32 * 128 or (size - 33) % 32:
+                raise PSBTError("Invalid taproot control block length")
+            # the script is followed by its leaf version
+            if len(v) == 0:
+                raise PSBTError("Missing taproot leaf version")
             if control_block in self.taproot_scripts:
                 raise PSBTError("Duplicated taproot script")
             self.taproot_scripts[control_block] = v
