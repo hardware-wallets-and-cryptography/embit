@@ -350,9 +350,9 @@ class InputScope(PSBTScope):
 
     @property
     def vin(self):
-        return TransactionInput(
-            self.txid, self.vout, sequence=(self.sequence or 0xFFFFFFFF)
-        )
+        # a sequence of 0 is valid; only a missing one defaults to final
+        sequence = 0xFFFFFFFF if self.sequence is None else self.sequence
+        return TransactionInput(self.txid, self.vout, sequence=sequence)
 
     @property
     def utxo(self):
