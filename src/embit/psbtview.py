@@ -491,7 +491,7 @@ class PSBTView:
                         facts[i] |= self._FACT_P2TR_OWN
             try:
                 utxo = inp.utxo
-            except IndexError:  # output index beyond an unverified transaction
+            except PSBTError:  # output index beyond an unverified transaction
                 utxo = None
             utxos.append(None if utxo is None else (utxo.value, utxo.script_pubkey))
             # Release the previous transaction before parsing the next scope.

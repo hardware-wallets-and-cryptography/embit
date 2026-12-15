@@ -29,6 +29,10 @@ All amounts below are in satoshis: 100,000,000 satoshis = 1 BTC.
   and a commitment to that output and its index instead of the complete
   transaction. Verification rejects a changed cached amount, script, or index.
   Scope merging keeps this output proof and its transaction hash together.
+  An output index past the previous transaction's outputs raises `PSBTError`
+  wherever the output is used (`InputScope.utxo`, `PSBT.utxo()`, `fee()` and
+  signing, with or without `verify_utxos`); compressed parsing rejects it while
+  parsing.
 
 Matching the txid authenticates the previous transaction's contents. It does not
 prove that the transaction is confirmed or that its output is still unspent;
