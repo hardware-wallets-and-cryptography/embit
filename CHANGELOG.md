@@ -42,6 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `EmbitError` for a base58 address with an unknown version byte, which
   returned `None`, and for a payload that is not 20 bytes, which returned a
   malformed script.
+- `script.address_to_scriptpubkey()` and `Script.from_address()` raise
+  `EmbitError` for a bech32 or bech32m address whose human-readable part
+  belongs to no network in `embit.networks.NETWORKS` (`bc`, `tb`, `bcrt`), as
+  Bitcoin Core does. Such addresses, like the `tc1` ones that BIP173 and
+  BIP350 list as invalid, returned a script. Liquid addresses are decoded by
+  `embit.liquid.addresses.addr_decode()`.
 - `ec.Signature.parse()` and `read_from()` raise `ECError` for input shorter
   than two bytes, which raised `IndexError`.
 - `HDKey.child()` and `derive()` raise `HDError` before deriving past depth

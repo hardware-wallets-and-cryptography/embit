@@ -201,6 +201,8 @@ def address_to_scriptpubkey(addr):
         raise EmbitError("Invalid bech32 address")
     if ver == 1 and len(data) != 32:
         raise EmbitError("Invalid bech32 address")
+    if hrp not in [net["bech32"] for net in NETWORKS.values()]:
+        raise EmbitError("Unknown bech32 address prefix")
     # OP_1..OP_N
     if ver > 0:
         ver += 0x50
