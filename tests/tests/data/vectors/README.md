@@ -64,7 +64,7 @@ is
 
 | File           | SHA-256                                                            | Used by                  |
 | -------------- | ------------------------------------------------------------------ | ------------------------ |
-| `vectors.json` | `13ebecebdd869dd2bc2cdf69e7ce3a158cf106cac76c39d17682b1c6cdabbdc4` | `______________________` |
+| `vectors.json` | `13ebecebdd869dd2bc2cdf69e7ce3a158cf106cac76c39d17682b1c6cdabbdc4` | `test_vectors_slip39.py` |
 
 ## Not stored: already copied into the tests
 
