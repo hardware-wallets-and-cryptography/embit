@@ -401,3 +401,33 @@ class RegressionTest(TestCase):
             # legacy scripts keep taking them
             for desc in ("pkh(%s)" % k, "sh(multi(1,%s,%s))" % (tight, k)):
                 self.assertTrue(Descriptor.from_string(desc).address())
+
+    def test_script_size_limits(self):
+        """sh() took redeem scripts above the 520 bytes consensus lets a P2SH
+        spend push, so its outputs could never be spent, and wsh() witness
+        scripts above Bitcoin Core's 3600 bytes, which policy doesn't relay."""
+        keys = ["%s/%d" % (XPUB, i) for i in range(98)]
+        loose = [
+            hexlify(ec.PrivateKey(bytes([i + 1]) * 32, compressed=False).sec())
+            for i in range(8)
+        ]
+        loose = [k.decode() for k in loose]
+        # 15 compressed keys take 513 bytes, 7 uncompressed ones 465
+        for fit, extra in ((keys[:15], keys[15]), (loose[:7], loose[7])):
+            for fn in ("multi", "sortedmulti"):
+                desc = Descriptor.from_string("sh(%s(1,%s))" % (fn, ",".join(fit)))
+                self.assertTrue(len(desc.redeem_script().data) <= 520)
+                with self.assertRaises(DescriptorError):
+                    Descriptor.from_string(
+                        "sh(%s(1,%s))" % (fn, ",".join(fit + [extra]))
+                    )
+
+        def thresh(n):
+            subs = ",".join("s:pk(%s)" % k for k in keys[1:n])
+            return "thresh(1,pk(%s),%s)" % (keys[0], subs)
+
+        for template in ("wsh(%s)", "sh(wsh(%s))"):
+            desc = Descriptor.from_string(template % thresh(97))
+            self.assertEqual(len(desc.witness_script().data), 3589)
+            with self.assertRaises(DescriptorError):
+                Descriptor.from_string(template % thresh(98))

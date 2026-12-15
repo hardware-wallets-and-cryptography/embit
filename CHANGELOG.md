@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `compact.read_size()`, which reads a length or count and checks it against
   `MAX_SIZE`.
 - `base58.MAX_DECODE_LENGTH` (1000 characters).
+- `MAX_P2SH_SCRIPT_SIZE` (520) and `MAX_P2WSH_SCRIPT_SIZE` (3600) in
+  `embit.descriptor.descriptor`, the largest `sh()` and `wsh()` scripts a
+  descriptor may compile to.
 
 ### Changed
 
@@ -83,6 +86,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raise `DescriptorError` for uncompressed public keys and uncompressed WIF
   private keys, as BIP382 and BIP386 require. They produced outputs that can't
   be spent under standard policy. `pkh()` and `sh()` still take them.
+- `sh()` descriptors whose redeem script is larger than 520 bytes, such as
+  `multi()` with more than 15 compressed keys, and `wsh()` miniscript larger
+  than 3600 bytes raise `DescriptorError`, as in Bitcoin Core. Funds sent to
+  such a P2SH output can never be spent, and spending such a P2WSH output is
+  not relayed.
 - `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
   of `RuntimeError` on truncated input, and reject integers that are not in
   their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's
