@@ -128,7 +128,7 @@ class Transaction(EmbitBase):
                 raise TransactionError("Invalid segwit marker")
             num_vin = compact.read_size(stream)
         h.update(compact.to_bytes(num_vin))
-        for i in range(num_vin):
+        for _ in range(num_vin):
             txin = TransactionInput.read_from(stream)
             h.update(txin.serialize())
         num_vout = compact.read_size(stream)
@@ -145,7 +145,7 @@ class Transaction(EmbitBase):
             h.update(vout.serialize())
         if is_segwit:
             has_witness = False
-            for i in range(num_vin):
+            for _ in range(num_vin):
                 if Witness.read_from(stream).items:
                     has_witness = True
             # the witness serialization must carry a witness, as in Bitcoin Core
@@ -166,11 +166,11 @@ class Transaction(EmbitBase):
                 raise TransactionError("Invalid segwit marker")
             num_vin = compact.read_size(stream)
         vin = []
-        for i in range(num_vin):
+        for _ in range(num_vin):
             vin.append(TransactionInput.read_from(stream))
         num_vout = compact.read_size(stream)
         vout = []
-        for i in range(num_vout):
+        for _ in range(num_vout):
             vout.append(TransactionOutput.read_from(stream))
         if is_segwit:
             for inp in vin:
@@ -349,7 +349,7 @@ class Transaction(EmbitBase):
             # Bitcoin Core blanks them as CTxOut(): value -1, empty script
             empty = TransactionOutput(0xFFFFFFFFFFFFFFFF, Script(b"")).serialize()
             # this way we commit to input index
-            for i in range(input_index):
+            for _ in range(input_index):
                 h.update(empty)
             # last is ours
             h.update(self.vout[input_index].serialize())

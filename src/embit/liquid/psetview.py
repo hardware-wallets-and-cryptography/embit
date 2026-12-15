@@ -75,7 +75,7 @@ class GlobalLTransactionView(GlobalTransactionView):
             off = self.vin0_offset
             self.stream.seek(off)
             # skip vins
-            for i in range(self.num_vin):
+            for _ in range(self.num_vin):
                 off += self._skip_input()
             self._num_vout_offset = off
         return self._num_vout_offset
@@ -104,7 +104,7 @@ class GlobalLTransactionView(GlobalTransactionView):
             raise PSBTError("Invalid input index")
         self._check_inputs()
         self.stream.seek(self.vin0_offset)
-        for j in range(i):
+        for _ in range(i):
             self._skip_input()
         return LTransactionInput.read_from(self.stream)
 

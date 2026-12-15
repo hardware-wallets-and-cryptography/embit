@@ -961,7 +961,7 @@ class PSBTView:
             # Bitcoin Core blanks them as CTxOut(): value -1, empty script
             empty = TransactionOutput(0xFFFFFFFFFFFFFFFF, Script(b"")).serialize()
             # this way we commit to input index
-            for i in range(input_index):
+            for _ in range(input_index):
                 h.update(empty)
             # last is ours
             h.update(self.vout(input_index).serialize())
@@ -1058,7 +1058,7 @@ class PSBTView:
         # negate if necessary
         pub = ec.PublicKey.from_xonly(key.xonly())
         # iterate over leafs and sign
-        for ctrl, sc in inp.taproot_scripts.items():
+        for sc in inp.taproot_scripts.values():
             if pub.xonly() not in sc:
                 continue
             leaf_version = sc[-1]
@@ -1211,7 +1211,7 @@ class PSBTView:
                 verify_utxos=False,
             )
             # sign with all derived keys
-            for prv, pub in derived_keypairs:
+            for prv, _pub in derived_keypairs:
                 counter += self.sign_input_with_tapkey(
                     prv,
                     i,
