@@ -119,6 +119,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Taproot sighashes with `SIGHASH_SINGLE` or `ANYONECANPAY`
+  (`Transaction.sighash_taproot()`, `PSBTView.sighash_taproot()`, and signing
+  with `PSBT` and `PSBTView`) didn't follow BIP341, so their signatures were
+  invalid. An ANYONECANPAY input hashed its whole serialization, with scriptSig
+  and sequence, where BIP341 hashes only the outpoint, and `SIGHASH_SINGLE`
+  hashed its output where BIP341 hashes the output's SHA256. The BIP341 test
+  vectors pass now. `Transaction.sighash_taproot()` also raises
+  `TransactionError` instead of `IndexError` for `SIGHASH_SINGLE` without an
+  output at the input's index.
 - `PSBT` and `PSET` replaced an input's sequence of 0 with `0xffffffff` when
   they built the transaction (`PSBT.tx`, `PSET.tx`, `PSET.blinded_tx`). A
   PSBTv0 with such an input serialized to a different unsigned transaction,

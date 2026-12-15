@@ -240,16 +240,22 @@ class Transaction(EmbitBase):
         # data about this input
         h.update(bytes([2 * ext_flag + int(annex is not None)]))
         if anyonecanpay:
-            h.update(self.vin[input_index].serialize())
+            vin = self.vin[input_index]
+            # the outpoint only: BIP341 adds amount, script and sequence below
+            h.update(bytes(reversed(vin.txid)))
+            h.update(vin.vout.to_bytes(4, "little"))
             h.update(values[input_index].to_bytes(8, "little"))
             h.update(script_pubkeys[input_index].serialize())
-            h.update(self.vin[input_index].sequence.to_bytes(4, "little"))
+            h.update(vin.sequence.to_bytes(4, "little"))
         else:
             h.update(input_index.to_bytes(4, "little"))
         if annex is not None:
             h.update(hashes.sha256(compact.to_bytes(len(annex)) + annex))
         if sh == SIGHASH.SINGLE:
-            h.update(self.vout[input_index].serialize())
+            # BIP341 fails a SIGHASH_SINGLE signature without this output
+            if input_index >= len(self.vout):
+                raise TransactionError("No output for SIGHASH_SINGLE")
+            h.update(hashes.sha256(self.vout[input_index].serialize()))
         if script is not None:
             h.update(
                 hashes.tagged_hash(
