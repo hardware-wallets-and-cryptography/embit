@@ -3,8 +3,14 @@ import io
 from .. import compact
 from ..script import Script, Witness
 from .. import hashes
-from ..transaction import *
-from ..transaction import _read_exact
+from ..transaction import (
+    SIGHASH,
+    Transaction,
+    TransactionError,
+    TransactionInput,
+    TransactionOutput,
+    _read_exact,
+)
 from ..base import EmbitBase
 import hashlib
 
@@ -12,6 +18,15 @@ if sys.implementation.name == "micropython":
     import secp256k1
 else:
     from ..util import secp256k1
+
+# Names that `from ..transaction import *` used to bring in: they stay
+# importable from this module.
+from ..base import EmbitError as EmbitError
+from ..misc import const as const
+from ..transaction import (
+    hash_amounts as hash_amounts,
+    hash_script_pubkeys as hash_script_pubkeys,
+)
 
 
 class LSIGHASH(SIGHASH):

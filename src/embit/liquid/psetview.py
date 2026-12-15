@@ -1,6 +1,45 @@
-from ..psbtview import *
-from .pset import *
+from .. import compact
+from ..psbt import PSBTError
+from ..psbtview import GlobalTransactionView, PSBTView
+from ..transaction import SIGHASH
+from .pset import LInputScope, LOutputScope
+from .transaction import LSIGHASH, LTransactionInput, LTransactionOutput
 import hashlib
+
+# Names that `from ..psbtview import *` and `from .pset import *` used to
+# bring in: they stay importable from this module.
+from ..base import EmbitBase as EmbitBase, EmbitError as EmbitError
+from ..psbt import (
+    CompressMode as CompressMode,
+    DerivationPath as DerivationPath,
+    InputScope as InputScope,
+    OutputScope as OutputScope,
+    PSBT as PSBT,
+    PSBTScope as PSBTScope,
+    read_string as read_string,
+    ser_string as ser_string,
+    skip_string as skip_string,
+)
+from ..psbtview import read_write as read_write
+from ..script import Script as Script, Witness as Witness
+from ..transaction import (
+    Transaction as Transaction,
+    TransactionError as TransactionError,
+    TransactionInput as TransactionInput,
+    TransactionOutput as TransactionOutput,
+    hash_amounts as hash_amounts,
+    hash_script_pubkeys as hash_script_pubkeys,
+)
+from .pset import PSET as PSET
+from .transaction import (
+    AssetIssuance as AssetIssuance,
+    LTransaction as LTransaction,
+    Proof as Proof,
+    RangeProof as RangeProof,
+    TxInWitness as TxInWitness,
+    TxOutWitness as TxOutWitness,
+    unblind as unblind,
+)
 
 
 def skip_commitment(stream):
