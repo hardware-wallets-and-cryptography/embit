@@ -57,6 +57,9 @@ jobs:
       - name: Ruff
         run: ruff check src
 
+      - name: Mypy
+        run: mypy src
+
   tests:
     name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
