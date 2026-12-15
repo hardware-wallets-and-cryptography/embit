@@ -130,6 +130,24 @@ def skip_string(stream) -> int:
     return len(compact.to_bytes(l)) + l
 
 
+# nLockTime values below this are block heights, the others Unix timestamps
+_LOCKTIME_THRESHOLD = 500000000
+
+
+def _check_required_locktime(key: bytes, value: bytes):
+    """BIP370: PSBT_IN_REQUIRED_TIME_LOCKTIME (0x11) holds a timestamp and
+    PSBT_IN_REQUIRED_HEIGHT_LOCKTIME (0x12) a non-zero block height."""
+    if len(value) != 4:
+        raise PSBTError("Invalid required locktime length")
+    locktime = int.from_bytes(value, "little")
+    if key == b"\x11":
+        valid = locktime >= _LOCKTIME_THRESHOLD
+    else:
+        valid = 0 < locktime < _LOCKTIME_THRESHOLD
+    if not valid:
+        raise PSBTError("Invalid required locktime")
+
+
 def _read_tap_derivation(value: bytes):
     """Parses a Taproot BIP32 derivation value: (leaf hashes, DerivationPath)."""
     stream = BytesIO(value)
@@ -588,6 +606,9 @@ class InputScope(PSBTScope):
             self.taproot_merkle_root = v
 
         else:
+            # BIP370 required locktimes are kept as unknown fields
+            if k == b"\x11" or k == b"\x12":
+                _check_required_locktime(k, v)
             if k in self.unknown:
                 raise PSBTError("Duplicated key")
             self.unknown[k] = v
