@@ -61,6 +61,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sortedmulti_a()` at most 999, as in Bitcoin Core (`MAX_PUBKEYS_PER_MULTISIG`
   and `MAX_PUBKEYS_PER_MULTI_A`). Parsing raises `MiniscriptError` at the first
   extra key; any number of keys was accepted before.
+- Taproot leaves in `tr()` descriptors get the miniscript type checks that
+  `wsh()` already ran, and `TapLeaf` raises `MiniscriptError` for a leaf that
+  fails them. Leaves such as `multi_a(2,K)`, `and_v(pk(A),pk(B))` or
+  `v:pk(K)` were accepted and produced outputs whose script path can't be
+  spent, and `multi_a(1)` raised `IndexError` when the output script was
+  computed.
 - `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
   of `RuntimeError` on truncated input, and reject integers that are not in
   their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's
