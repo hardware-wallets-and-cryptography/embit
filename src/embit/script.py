@@ -67,10 +67,10 @@ class Script(EmbitBase):
 
     @classmethod
     def read_from(cls, stream):
-        l = compact.read_size(stream)
-        data = stream.read(l)
-        if len(data) != l:
-            raise ValueError("Cant read %d bytes" % l)
+        size = compact.read_size(stream)
+        data = stream.read(size)
+        if len(data) != size:
+            raise ValueError("Cant read %d bytes" % size)
         return cls(data)
 
     @classmethod

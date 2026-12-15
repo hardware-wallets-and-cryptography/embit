@@ -225,8 +225,8 @@ class GlobalTransactionView:
     def _skip_output(self):
         """Seeks over one output"""
         self.stream.seek(8, 1)
-        l = compact.read_size(self.stream)
-        self.stream.seek(l, 1)
+        size = compact.read_size(self.stream)
+        self.stream.seek(size, 1)
 
     def vout(self, i):
         if i < 0 or i >= self.num_vout:
