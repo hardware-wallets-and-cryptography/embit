@@ -1,4 +1,5 @@
 from binascii import hexlify
+from hashlib import sha256
 from unittest import TestCase, skipUnless
 from embit.util import py_secp256k1
 
@@ -52,6 +53,23 @@ _SCHNORR_AVAILABLE = all(
     "libsecp256k1 ctypes backend unavailable; pure-Python fallback in use",
 )
 class BindingsTest(TestCase):
+    @skipUnless(
+        _ctypes_has_symbol("secp256k1_ecdh"),
+        "ctypes backend missing secp256k1_ecdh; skipping its binding check",
+    )
+    def test_ecdh_binding_has_argument_types(self):
+        # Without argtypes ctypes passes a Python int as a C int, so the 64-bit
+        # context pointer reached secp256k1_ecdh() cut to 32 bits. Its list
+        # named CFUNCTYPE, which is no ctypes type: the assignment raised a
+        # TypeError that the backend setup ignored.
+        self.assertEqual(len(_CTYPES_SECP.secp256k1_ecdh.argtypes or ()), 6)
+        # the secret is SHA256 of the compressed point 7 * (11 * G)
+        pub = ctypes_secp256k1.ec_pubkey_create((11).to_bytes(32, "big"))
+        point = py_secp256k1.ec_pubkey_create((77).to_bytes(32, "big"))
+        sec = py_secp256k1.ec_pubkey_serialize(point, py_secp256k1.EC_COMPRESSED)
+        secret = ctypes_secp256k1.ecdh(pub, (7).to_bytes(32, "big"))
+        self.assertEqual(secret, sha256(sec).digest())
+
     def test_identity(self):
         """1 * G"""
         for secp256k1 in [py_secp256k1, ctypes_secp256k1]:

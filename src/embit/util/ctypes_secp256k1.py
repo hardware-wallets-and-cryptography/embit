@@ -267,7 +267,7 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
             c_char_p,  # output
             c_char_p,  # point
             c_char_p,  # scalar
-            CFUNCTYPE,  # hashfp
+            c_void_p,  # hashfp, a function pointer
             c_void_p,  # data
         ]
         secp256k1.secp256k1_ecdh.restype = c_int
