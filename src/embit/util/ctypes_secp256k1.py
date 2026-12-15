@@ -984,6 +984,15 @@ def pedersen_commit(vbf, value, gen, context=_secp.ctx):
 def pedersen_blind_generator_blind_sum(
     values, gens, vbfs, num_inputs, context=_secp.ctx
 ):
+    # libsecp256k1 reads two 32-byte factors per value, and its illegal argument
+    # callback aborts the process unless there are fewer inputs than values
+    if len(gens) != len(values) or len(vbfs) != len(values):
+        raise ValueError("Each value needs an asset and a value blinding factor")
+    if not 0 <= num_inputs < len(values):
+        raise ValueError("There should be fewer inputs than values")
+    for factor in list(gens) + list(vbfs):
+        if len(factor) != 32:
+            raise ValueError("Blinding factors should be 32 bytes long")
     vals = (c_uint64 * len(values))(*values)
     # libsecp256k1 writes the result over the last blinding factor, so it gets
     # a buffer of its own: bytes() returns a bytes argument itself, not a copy
