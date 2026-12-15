@@ -985,21 +985,18 @@ def pedersen_blind_generator_blind_sum(
     values, gens, vbfs, num_inputs, context=_secp.ctx
 ):
     vals = (c_uint64 * len(values))(*values)
-    vbf = bytes(vbfs[-1])
-    p = c_char_p(vbf)  # obtain a pointer of various types
-    address = cast(p, c_void_p).value
+    # libsecp256k1 writes the result over the last blinding factor, so it gets
+    # a buffer of its own: bytes() returns a bytes argument itself, not a copy
+    last = ctypes.create_string_buffer(bytes(vbfs[-1]), 32)
 
-    vbfs_joined = (c_char_p * len(vbfs))(*vbfs[:-1], address)
+    vbfs_joined = (c_char_p * len(vbfs))(*vbfs[:-1], cast(last, c_char_p))
     gens_joined = (c_char_p * len(gens))(*gens)
     res = _secp.secp256k1_pedersen_blind_generator_blind_sum(
         context, vals, gens_joined, vbfs_joined, len(values), num_inputs
     )
     if res == 0:
         raise ValueError("Failed to get the last blinding factor.")
-    res = (c_char * 32).from_address(address).raw
-    if len(res) != 32:
-        raise ValueError("Blinding factor should be 32 bytes long")
-    return res
+    return last.raw
 
 
 @locked

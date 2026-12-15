@@ -2,6 +2,7 @@ from binascii import hexlify
 from hashlib import sha256
 from unittest import TestCase, skipUnless
 from embit.util import py_secp256k1
+from embit.util.key import SECP256K1_ORDER
 
 try:
     from embit.util import ctypes_secp256k1
@@ -69,6 +70,29 @@ class BindingsTest(TestCase):
         sec = py_secp256k1.ec_pubkey_serialize(point, py_secp256k1.EC_COMPRESSED)
         secret = ctypes_secp256k1.ecdh(pub, (7).to_bytes(32, "big"))
         self.assertEqual(secret, sha256(sec).digest())
+
+    @skipUnless(
+        _ctypes_has_symbol("secp256k1_pedersen_blind_generator_blind_sum"),
+        "ctypes backend missing the rangeproof module; skipping its binding check",
+    )
+    def test_blind_sum_does_not_change_its_arguments(self):
+        # libsecp256k1 writes the result over the last blinding factor. The
+        # binding meant to pass a copy, but bytes() of a bytes object is that
+        # object, so the caller's bytes changed in place, constants included.
+        values = [7, 3, 4]
+        abfs = [bytes([i]) * 32 for i in (1, 2, 3)]
+        vbfs = [bytes([i]) * 32 for i in (4, 5, 6)]
+        last = ctypes_secp256k1.pedersen_blind_generator_blind_sum(
+            values, abfs, vbfs, 1
+        )
+        self.assertEqual(abfs, [bytes([i]) * 32 for i in (1, 2, 3)])
+        self.assertEqual(vbfs, [bytes([i]) * 32 for i in (4, 5, 6)])
+        # as the last output's factor, it balances the input against the
+        # outputs: the sums of value * abf + vbf are equal mod n
+        r = [int.from_bytes(f, "big") for f in abfs]
+        s = [int.from_bytes(f, "big") for f in vbfs[:-1] + [last]]
+        terms = [v * a + b for v, a, b in zip(values, r, s)]
+        self.assertEqual(terms[0] % SECP256K1_ORDER, sum(terms[1:]) % SECP256K1_ORDER)
 
     def test_identity(self):
         """1 * G"""
