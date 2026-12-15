@@ -358,3 +358,24 @@ class RegressionTest(TestCase):
             self.assertEqual(fixed.address(), plain.address())
             self.assertEqual(fixed.witness_script(), plain.witness_script())
             self.assertEqual(fixed.redeem_script(), plain.redeem_script())
+
+    def test_derivation_indexes_are_decimal(self):
+        """Indexes went through int(), which also takes signs, spaces,
+        underscores and non-ASCII digits: BIP380's invalid [deadbeef/-0]
+        parsed as index 0. Key origins also took a trailing slash."""
+        for bad in ("-0", "+5", " 5", "5 ", "1_0", "\u0665", "0x5"):
+            for path in ("m/%s" % bad, "m/%sh" % bad):
+                with self.assertRaises(HDError):
+                    parse_path(path)
+            for desc in (
+                "wpkh([deadbeef/%s]%s)" % (bad, XPUB),
+                "wpkh(%s/%s/*)" % (XPUB, bad),
+            ):
+                with self.assertRaises(EmbitError):
+                    Descriptor.from_string(desc)
+        with self.assertRaises(DescriptorError):
+            Descriptor.from_string("wpkh([deadbeef/0h/]%s)" % XPUB)
+        # leading zeros and BIP32 paths with a trailing slash stay valid
+        self.assertEqual(parse_path("m/007h/0/"), [HARDENED_INDEX + 7, 0])
+        desc = Descriptor.from_string("wpkh([deadbeef/007h]%s/01/*)" % XPUB)
+        self.assertEqual(str(desc), "wpkh([deadbeef/7h]%s/1/*)" % XPUB)
