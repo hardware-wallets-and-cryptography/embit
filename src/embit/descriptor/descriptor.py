@@ -3,7 +3,7 @@ from .. import script
 from ..networks import NETWORKS
 from .errors import DescriptorError
 from .base import DescriptorBase
-from .miniscript import Miniscript, Multi, Sortedmulti
+from .miniscript import Miniscript, Multi, Sortedmulti, _ScriptSize
 from .arguments import Key
 from .checksum import check_checksum
 from .taptree import TapTree
@@ -389,7 +389,12 @@ class Descriptor(DescriptorBase):
             else:
                 taptree = TapTree.read_from(s)
         elif is_miniscript:
-            miniscript = Miniscript.read_from(s)
+            # stop parsing as soon as the script is larger than __init__ allows
+            if wsh:
+                size = _ScriptSize(MAX_P2WSH_SCRIPT_SIZE, "P2WSH script")
+            else:
+                size = _ScriptSize(MAX_P2SH_SCRIPT_SIZE, "P2SH script")
+            miniscript = Miniscript.read_from(s, size=size)
             key = None
             nbrackets = int(sh) + int(wsh)
         # single key for sure

@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MAX_P2SH_SCRIPT_SIZE` (520) and `MAX_P2WSH_SCRIPT_SIZE` (3600) in
   `embit.descriptor.descriptor`, the largest `sh()` and `wsh()` scripts a
   descriptor may compile to.
+- `MAX_TAPSCRIPT_SIZE` (329482) in `embit.descriptor.taptree`, the largest
+  script a Taproot leaf in a descriptor may compile to, as in Bitcoin Core.
 - `descriptor.checksum.check_checksum()`, which checks a descriptor's BIP380
   checksum, if it has one, and returns the descriptor without it.
 
@@ -99,6 +101,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than 3600 bytes raise `DescriptorError`, as in Bitcoin Core. Funds sent to
   such a P2SH output can never be spent, and spending such a P2WSH output is
   not relayed.
+- Miniscript in `sh()`, `wsh()` and Taproot leaves stops parsing as soon as its
+  script is larger than the limit and raises `MiniscriptError`, as Bitcoin
+  Core's miniscript parser does. `sh()` and `wsh()` scripts used to be parsed
+  to the end before their size was checked: 1 MB of keys in `wsh()` took 2.3 s
+  on the pure-Python backend. Taproot leaves larger than `MAX_TAPSCRIPT_SIZE`
+  (329482 bytes, Bitcoin Core's `MaxScriptSize()` for Tapscript) were accepted.
 - `Descriptor.from_string()` checks the checksum after `#`, as BIP380 and
   Bitcoin Core's `CheckChecksum()` require, and raises `DescriptorError` when
   it does not match the descriptor, is not 8 characters long or follows a
