@@ -2,9 +2,10 @@ from io import BytesIO
 from unittest import TestCase
 
 from embit import compact
+from embit.base import EmbitError
 from embit.psbt import InputScope, OutputScope, PSBT, PSBTError
 from embit.psbtview import PSBTView
-from embit.script import Script
+from embit.script import Script, Witness
 from embit.transaction import Transaction, TransactionInput, TransactionOutput
 
 
@@ -170,6 +171,24 @@ class PSBTVersionTest(TestCase):
         self.assertRejected(PSBT.MAGIC + b"\x00")
         version = key_value(b"\xfb", (0).to_bytes(4, "little"))
         self.assertRejected(PSBT.MAGIC + version + b"\x00")
+
+    def test_global_tx_is_read_without_witnesses(self):
+        """PSBT.parse() took a zero input count in the global transaction for
+        the segwit marker, so BIP174's valid PSBTs without inputs failed, and
+        accepted a transaction serialized with witnesses, which BIP174
+        forbids. PSBTView already read it without witnesses."""
+        for tx in (Transaction(), Transaction(vout=unsigned_tx().vout)):
+            raw = PSBT.MAGIC + key_value(b"\x00", tx.serialize()) + b"\x00"
+            raw += b"\x00" * len(tx.vout)
+            self.assertEqual(PSBT.parse(raw).serialize(), raw)
+            self.assertEqual(PSBTView.view(BytesIO(raw)).num_inputs, 0)
+        tx = unsigned_tx()
+        tx.vin[0].witness = Witness([b"\x01"])
+        raw = PSBT.MAGIC + key_value(b"\x00", tx.serialize()) + b"\x00\x00\x00"
+        with self.assertRaises((EmbitError, ValueError)):
+            PSBT.parse(raw)
+        with self.assertRaises((EmbitError, ValueError)):
+            PSBTView.view(BytesIO(raw))
 
     def test_v2_requires_global_transaction_fields(self):
         for required_key in [b"\x02", b"\x04", b"\x05"]:
