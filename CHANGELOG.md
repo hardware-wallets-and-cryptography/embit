@@ -152,6 +152,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `PSBT_OUT_TAP_BIP32_DERIVATION` with the same key, and compressed inputs for
   a second `PSBT_IN_NON_WITNESS_UTXO`, as BIP174 and Bitcoin Core require.
   The first or the last value was kept.
+- PSBTs and PSETs raise `PSBTError` for a BIP32 derivation shorter than its
+  4-byte fingerprint, as BIP174, BIP371 and Bitcoin Core require: in
+  `PSBT.parse()` for `PSBT_GLOBAL_XPUB`, and in `PSBT.parse()`,
+  `PSBTView.input()` and `PSBTView.output()` for `PSBT_IN_BIP32_DERIVATION`,
+  `PSBT_OUT_BIP32_DERIVATION` and the origin in `PSBT_IN_TAP_BIP32_DERIVATION`
+  and `PSBT_OUT_TAP_BIP32_DERIVATION`. Such values were read as a fingerprint
+  of 0 to 3 bytes.
 
 ### Fixed
 
