@@ -46,6 +46,10 @@ class Descriptor(DescriptorBase):
         # make sure all keys are either taproot or not
         for k in self.keys:
             k.taproot = taproot
+        # BIP389: keys with a multipath specifier derive in lockstep, so they
+        # need the same number of branches (wsh() above is stricter still)
+        if len({k.num_branches for k in self.keys} - {1}) > 1:
+            raise DescriptorError("All branches should have the same length")
 
     @property
     def script_len(self):

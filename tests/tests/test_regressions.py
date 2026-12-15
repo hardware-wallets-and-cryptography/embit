@@ -316,3 +316,20 @@ class RegressionTest(TestCase):
             Descriptor.from_string(
                 "wsh(%s)" % leaf.replace(k1, "02" + k1).replace(k2, "02" + k2)
             )
+
+    def test_taproot_multipath_lengths(self):
+        """tr() accepted multipath keys with different numbers of branches,
+        which BIP389 rejects, and failed only when the extra branch was used."""
+        two, three = XPUB + "/<0;1>/*", XPUB + "/<2;3;4>/*"
+        for desc in (
+            "tr(%s,pk(%s))" % (two, three),
+            "tr(%s,{pk(%s),pk(%s)})" % (XPUB, two, three),
+        ):
+            with self.assertRaises(DescriptorError):
+                Descriptor.from_string(desc)
+        # keys without a multipath specifier combine with any length
+        desc = Descriptor.from_string(
+            "tr(%s,{pk(%s),pk(%s/5/*)})" % (XPUB, three, XPUB)
+        )
+        self.assertEqual(desc.num_branches, 3)
+        self.assertTrue(desc.branch(2).derive(7).address().startswith("bc1p"))
