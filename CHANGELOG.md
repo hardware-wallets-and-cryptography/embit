@@ -159,6 +159,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `PSBT_OUT_BIP32_DERIVATION` and the origin in `PSBT_IN_TAP_BIP32_DERIVATION`
   and `PSBT_OUT_TAP_BIP32_DERIVATION`. Such values were read as a fingerprint
   of 0 to 3 bytes.
+- PSBT and PSET inputs raise `PSBTError` in `PSBT.parse()` and
+  `PSBTView.input()` for a `PSBT_IN_PARTIAL_SIG` that is not a BIP66 strict
+  DER signature followed by a defined sighash type, as Bitcoin Core requires.
+  Any value was accepted. Signatures with a high S value still parse, as in
+  Core.
 
 ### Fixed
 
