@@ -46,6 +46,12 @@ class Descriptor(DescriptorBase):
         # make sure all keys are either taproot or not
         for k in self.keys:
             k.taproot = taproot
+            # BIP382, BIP386: segwit scripts take compressed keys only
+            if (
+                self.is_segwit
+                and getattr(getattr(k, "key", 0), "compressed", 1) is False
+            ):
+                raise DescriptorError("Uncompressed keys are not allowed in segwit")
         # BIP389: keys with a multipath specifier derive in lockstep, so they
         # need the same number of branches (wsh() above is stricter still)
         if len({k.num_branches for k in self.keys} - {1}) > 1:

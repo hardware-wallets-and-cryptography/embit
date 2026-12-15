@@ -79,6 +79,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   such as `<0;1>` and `<2;3;4>`, raise `DescriptorError`, as BIP389 requires.
   They parsed and failed only when the extra branch was derived. Keys without
   a multipath specifier still combine with any length.
+- Segwit descriptors (`wpkh()`, `wsh()`, `tr()` and their Taproot leaves)
+  raise `DescriptorError` for uncompressed public keys and uncompressed WIF
+  private keys, as BIP382 and BIP386 require. They produced outputs that can't
+  be spent under standard policy. `pkh()` and `sh()` still take them.
 - `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
   of `RuntimeError` on truncated input, and reject integers that are not in
   their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's
