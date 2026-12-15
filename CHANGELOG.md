@@ -119,6 +119,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Legacy `SIGHASH_SINGLE` sighashes (`Transaction.sighash_legacy()`,
+  `PSBTView.sighash_legacy()`, and signing with `PSBT` and `PSBTView`) for any
+  input but the first blanked the earlier outputs with the value `0xffffffff`
+  where Bitcoin Core uses -1, so their signatures were invalid. The P2PKH, P2PK
+  and P2WPKH signatures in Bitcoin Core's `tx_valid.json` verify now.
 - Taproot sighashes with `SIGHASH_SINGLE` or `ANYONECANPAY`
   (`Transaction.sighash_taproot()`, `PSBTView.sighash_taproot()`, and signing
   with `PSBT` and `PSBTView`) didn't follow BIP341, so their signatures were

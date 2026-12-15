@@ -53,7 +53,7 @@ which the MicroPython runner imports, does not import them.
 
 | File            | SHA-256                                                            | Used by                       |
 | --------------- | ------------------------------------------------------------------ | ----------------------------- |
-| `tx_valid.json` | `0abeb1a6e4b942e4e43ef8d49b7356c1f6204bcb14163f24153f4d0ec5418011` | `___________________________` |
+| `tx_valid.json` | `0abeb1a6e4b942e4e43ef8d49b7356c1f6204bcb14163f24153f4d0ec5418011` | `test_vectors_transaction.py` |
 
 ## python-shamir-mnemonic
 
