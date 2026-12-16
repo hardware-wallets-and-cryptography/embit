@@ -88,9 +88,9 @@ def ecdsa_signature_parse_compact(compact_sig, context=None):
 
 
 def ecdsa_signature_parse_der(der, context=None):
-    if der[1] + 2 != len(der):
-        raise ValueError("Failed parsing compact signature")
     if len(der) < 4:
+        raise ValueError("Failed parsing compact signature")
+    if der[1] + 2 != len(der):
         raise ValueError("Failed parsing compact signature")
     if der[0] != 0x30:
         raise ValueError("Failed parsing compact signature")
