@@ -582,3 +582,22 @@ class RegressionTest(TestCase):
             self.assertEqual(
                 detect_version(path, network=NETWORKS["test"]), unhexlify("04358394")
             )
+
+    def test_wif_prefix_is_checked(self):
+        """A WIF whose version byte is no network's parsed into a key without a
+        network, whose wif(), and the to_string() of a descriptor holding it,
+        raised TypeError."""
+        secret = bytes(range(1, 33))
+        for prefix in (b"\x00", b"\x81", b"\xff"):
+            for flag in (b"", b"\x01"):
+                wif = base58.encode_check(prefix + secret + flag)
+                with self.assertRaises(ec.ECError):
+                    ec.PrivateKey.from_wif(wif)
+                with self.assertRaises(EmbitError):
+                    Descriptor.from_string("wpkh(%s)" % wif)
+        # the prefixes of the networks embit knows still parse and round trip
+        for net in ("main", "test"):
+            wif = ec.PrivateKey(secret, network=NETWORKS[net]).wif()
+            self.assertEqual(ec.PrivateKey.from_wif(wif).wif(), wif)
+            desc = "wpkh(%s)" % wif
+            self.assertEqual(Descriptor.from_string(desc).to_string(), desc)
