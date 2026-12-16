@@ -192,6 +192,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On the pure-Python backend, `ecdsa_signature_parse_der()` raises
   `ValueError` and `embit.util.key.ECPubKey.verify_ecdsa()` returns False for a
   DER signature of 0 or 1 bytes; both raised `IndexError`.
+- On the pure-Python backend, `ecdsa_signature_parse_compact()`, and so
+  `ecdsa_recoverable_signature_parse_compact()`, raise `ValueError` for an R or
+  S of n or more, as libsecp256k1 does; they returned a signature that no key
+  verifies.
 
 ### Fixed
 
