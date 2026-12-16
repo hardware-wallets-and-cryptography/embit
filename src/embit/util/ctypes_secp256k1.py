@@ -223,6 +223,13 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
     ]
     secp256k1.secp256k1_ecdsa_signature_serialize_compact.restype = c_int
 
+    secp256k1.secp256k1_ecdsa_signature_normalize.argtypes = [
+        c_void_p,  # const secp256k1_context* ctx,
+        c_char_p,  # secp256k1_ecdsa_signature *sigout,
+        c_char_p,  # const secp256k1_ecdsa_signature *sigin
+    ]
+    secp256k1.secp256k1_ecdsa_signature_normalize.restype = c_int
+
     secp256k1.secp256k1_ecdsa_signature_parse_der.argtypes = [
         c_void_p,
         c_char_p,

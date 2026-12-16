@@ -1,4 +1,6 @@
 import ctypes
+import inspect
+import re
 from binascii import hexlify
 from hashlib import sha256
 from unittest import TestCase
@@ -72,6 +74,17 @@ class BindingsTest(TestCase):
         sec = py_secp256k1.ec_pubkey_serialize(point, py_secp256k1.EC_COMPRESSED)
         secret = ctypes_secp256k1.ecdh(pub, (7).to_bytes(32, "big"))
         self.assertEqual(secret, sha256(sec).digest())
+
+    def test_every_binding_declares_its_arguments(self):
+        # Without argtypes ctypes passes a Python int as a C int, so the 64-bit
+        # context pointer reaches libsecp256k1 cut to 32 bits. Besides
+        # secp256k1_ecdh(), secp256k1_ecdsa_signature_normalize() had none.
+        source = inspect.getsource(ctypes_secp256k1)
+        names = sorted(set(re.findall(r"_secp\.(secp256k1_\w+)\(", source)))
+        self.assertTrue(len(names) > 40)
+        for name in names:
+            if _ctypes_has_symbol(name):
+                self.assertIsNotNone(getattr(_CTYPES_SECP, name).argtypes, name)
 
     @skip_unless_backend(
         _ctypes_has_symbol("secp256k1_pedersen_blind_generator_blind_sum"),
