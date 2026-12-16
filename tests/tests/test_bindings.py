@@ -1,8 +1,9 @@
 from binascii import hexlify
 from hashlib import sha256
-from unittest import TestCase, skipUnless
+from unittest import TestCase
 from embit.util import py_secp256k1
 from embit.util.key import SECP256K1_ORDER
+from .backend import skip_unless_backend
 
 try:
     from embit.util import ctypes_secp256k1
@@ -49,12 +50,12 @@ _SCHNORR_AVAILABLE = all(
 )
 
 
-@skipUnless(
+@skip_unless_backend(
     _CTYPES_AVAILABLE,
     "libsecp256k1 ctypes backend unavailable; pure-Python fallback in use",
 )
 class BindingsTest(TestCase):
-    @skipUnless(
+    @skip_unless_backend(
         _ctypes_has_symbol("secp256k1_ecdh"),
         "ctypes backend missing secp256k1_ecdh; skipping its binding check",
     )
@@ -71,7 +72,7 @@ class BindingsTest(TestCase):
         secret = ctypes_secp256k1.ecdh(pub, (7).to_bytes(32, "big"))
         self.assertEqual(secret, sha256(sec).digest())
 
-    @skipUnless(
+    @skip_unless_backend(
         _ctypes_has_symbol("secp256k1_pedersen_blind_generator_blind_sum"),
         "ctypes backend missing the rangeproof module; skipping its binding check",
     )
@@ -94,7 +95,7 @@ class BindingsTest(TestCase):
         terms = [v * a + b for v, a, b in zip(values, r, s)]
         self.assertEqual(terms[0] % SECP256K1_ORDER, sum(terms[1:]) % SECP256K1_ORDER)
 
-    @skipUnless(
+    @skip_unless_backend(
         _ctypes_has_symbol("secp256k1_pedersen_blind_generator_blind_sum"),
         "ctypes backend missing the rangeproof module; skipping its binding check",
     )
@@ -184,7 +185,7 @@ class BindingsTest(TestCase):
             ctypes_secp256k1.ec_pubkey_add(pub1, b"9" * 32),
         )
 
-    @skipUnless(
+    @skip_unless_backend(
         _SCHNORR_AVAILABLE,
         "ctypes backend missing schnorr symbols; skipping parity checks",
     )
@@ -224,7 +225,7 @@ class BindingsTest(TestCase):
                 py_secp256k1.keypair_create(secret),
             )
 
-    @skipUnless(
+    @skip_unless_backend(
         _RECOVERY_AVAILABLE,
         "ctypes backend missing recovery symbols; skipping parity checks",
     )
