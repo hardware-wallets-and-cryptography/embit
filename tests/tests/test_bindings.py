@@ -1,3 +1,4 @@
+import ctypes
 from binascii import hexlify
 from hashlib import sha256
 from unittest import TestCase
@@ -265,3 +266,24 @@ class BindingsTest(TestCase):
             for bad in (4, 5, 255):
                 with self.assertRaises(ValueError):
                     secp256k1.ecdsa_recover(sig[:64] + bytes([bad]), msg)
+
+    @skip_unless_backend(
+        _RECOVERY_AVAILABLE,
+        "ctypes backend missing recovery symbols; skipping parity checks",
+    )
+    def test_recovery_id_is_returned_as_an_int(self):
+        # libsecp256k1 writes the recovery id through an int pointer. The binding
+        # gave it a 1-byte bytes object, which the int overran; only on a
+        # little-endian host did the first byte hold the id.
+        binding = _CTYPES_SECP.secp256k1_ecdsa_recoverable_signature_serialize_compact
+        self.assertEqual(binding.argtypes[2], ctypes.POINTER(ctypes.c_int))
+        sig = ctypes_secp256k1.ecdsa_sign(b"2" * 32, b"1" * 32)
+        compact = ctypes_secp256k1.ecdsa_signature_serialize_compact(sig)
+        for recid in range(4):
+            rsig = ctypes_secp256k1.ecdsa_recoverable_signature_parse_compact(
+                compact, recid
+            )
+            self.assertEqual(
+                ctypes_secp256k1.ecdsa_recoverable_signature_serialize_compact(rsig),
+                (compact, recid),
+            )
