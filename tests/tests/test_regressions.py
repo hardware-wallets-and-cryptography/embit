@@ -146,6 +146,29 @@ class RegressionTest(TestCase):
                 normalized = secp256k1.ecdsa_signature_normalize(sig._sig)
                 self.assertEqual(normalized, sig._sig)
 
+    def test_key_tweaks_are_checked(self):
+        """libsecp256k1 refuses a tweak of n or more, an invalid secret and a
+        zero or infinite result, the keys BIP32 calls invalid. The pure-Python
+        backend reduced the tweak mod n, returned the secret 0 and returned None
+        for the point at infinity."""
+        n = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+        five = (5).to_bytes(32, "big")
+        pub = secp256k1.ec_pubkey_create(five)
+        ten = (10).to_bytes(32, "big")
+        self.assertEqual(secp256k1.ec_privkey_add(five, five), ten)
+        self.assertEqual(
+            secp256k1.ec_pubkey_add(pub, five), secp256k1.ec_pubkey_create(ten)
+        )
+        for tweak in (n, n + 1, 2**256 - 1, n - 5):
+            tweak = tweak.to_bytes(32, "big")
+            with self.assertRaises(ValueError):
+                secp256k1.ec_privkey_add(five, tweak)
+            with self.assertRaises(ValueError):
+                secp256k1.ec_pubkey_add(pub, tweak)
+        for secret in (0, n, 2**256 - 1):
+            with self.assertRaises(ValueError):
+                secp256k1.ec_privkey_add(secret.to_bytes(32, "big"), five)
+
     def test_base58_address_prefix_and_length(self):
         """D8: unknown prefixes returned None, any payload length went into
         the script."""

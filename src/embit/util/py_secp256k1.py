@@ -224,6 +224,9 @@ def ec_privkey_add(secret, tweak, context=None):
     s = int.from_bytes(secret, "big")
     t = int.from_bytes(tweak, "big")
     r = (s + t) % _key.SECP256K1_ORDER
+    # as libsecp256k1: a valid secret, a tweak below n and a non-zero result
+    if not 0 < s < _key.SECP256K1_ORDER or t >= _key.SECP256K1_ORDER or r == 0:
+        raise ValueError("Failed to tweak the secret")
     return r.to_bytes(32, "big")
 
 
@@ -235,11 +238,13 @@ def ec_pubkey_add(pub, tweak, context=None):
     pubkey = _pubkey_parse(pub)
     pubkey.compressed = True
     t = int.from_bytes(tweak, "big")
+    if t >= _key.SECP256K1_ORDER:
+        raise ValueError("Failed to tweak the public key")
     Q = _key.SECP256K1.affine(
         _key.SECP256K1.mul([(_key.SECP256K1_G, t), (pubkey.p, 1)])
     )
     if Q is None:
-        return None
+        raise ValueError("Failed to tweak the public key")
     return Q[0].to_bytes(32, "little") + Q[1].to_bytes(32, "little")
 
 
