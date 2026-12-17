@@ -2,7 +2,7 @@
 source, for one module at a time (T8).
 
 Usage (from the repository root):
-.venv/bin/python hardening-notes/scratch/s9/missing.py COV.json MODULE...
+.venv/bin/python hardening-notes/scratch/missing.py COV.json MODULE...
 
 MODULE is a path under src/embit (psbt.py, descriptor/miniscript.py). Make the
 report with the M9 command on Python 3.10, for example:

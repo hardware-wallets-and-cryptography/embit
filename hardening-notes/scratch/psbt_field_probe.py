@@ -1,7 +1,7 @@
 """S3 probe: PSBT fields that Bitcoin Core rejects but embit accepted at 38a58ac.
 
 Run from the repo root: .venv/bin/python <this file>. Each line should become
-"rejected" once the PSBT field gaps (A-D in HARDENING_PROMPT.md, section 3) are fixed; all 11 are since S5.
+"rejected" once the PSBT field gaps (A-D in HARDENING_PROMPT_CONTINUE.md, section 3) are fixed; all 11 are since S5.
 """
 
 from io import BytesIO

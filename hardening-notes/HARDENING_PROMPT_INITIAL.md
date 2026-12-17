@@ -34,7 +34,7 @@ You are working in the `embit` repository (Python package in `src/embit`). Work 
    - Stricter parsing is allowed only where Bitcoin Core or the relevant BIP rejects the input. Cite the source in the commit body.
 5. **Do not touch** the `secp256k1/secp256k1-zkp` submodule pointer, `.gitmodules`, release workflows or `RELEASING.md`.
 6. **Git**
-   - Work on a new branch `hardening/hardening-robustness-new`. Do not push or open PRs.
+   - Work on a new branch `hardening--base-pin`. Do not push or open PRs.
    - Commit style matches history: `area: imperative lowercase summary` (e.g. `psbt, psbtview: ...`), with a body that explains why.
    - One logical change per commit. A fix and its regression test go in the same commit. The test suite passes at every commit.
 7. **No metric gaming**
@@ -44,36 +44,7 @@ You are working in the `embit` repository (Python package in `src/embit`). Work 
    - Every `# noqa` and `# type: ignore` names the code and gives a one-line reason. At most 15 new `# type: ignore` in total.
 8. **No invented data.** Test vectors must come from the upstream source files (section 6, task T6). If you cannot download them, skip that task and say so. Never type vectors from memory.
 
-## 3. Verified baseline (`dev` @ 12c39b5, 2026-11-23)
-
-| Item                                                                       | Baseline                                                                                                                                                                                                              |
-| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pytest`                                                                   | 180 passed, 17 skipped. All skips are ctypes backend tests (ECDH, Liquid/ZKP, bindings, threading).                                                                                                                   |
-| Line coverage (`liquid/` omitted)                                          | 75% total. `ctypes_secp256k1.py` 10%, `py_secp256k1.py` 57%, `util/key.py` 70%, `miniscript.py` 72%, `descriptor.py` 76%, `taptree.py` 78%, `bip32.py` 81%, `psbtview.py` 89%, `psbt.py` 91%. Branch coverage is off. |
-| `ruff check src`                                                           | 242 errors: F405 135, E501 24, B007 22, F401 13, B006 12, E741 10, E722 5, … Ruff is disabled in CI (TODO in `ci.yml`).                                                                                               |
-| `black --check src tests`                                                  | 24 files would be reformatted. Not in CI.                                                                                                                                                                             |
-| `mypy src`                                                                 | 256 errors. `liquid/` has 134; the rest are mostly `psbt.py` 43, `ec.py` 30, `bip32.py` 21, `psbtview.py` 16, `miniscript.py` 14. Not in CI.                                                                          |
-| CI backend                                                                 | The submodule is never built in CI, so only the pure-Python backend is tested.                                                                                                                                        |
-| Mutation-fuzz probe, ~15 s per target, allowed = `EmbitError`/`ValueError` | `PSBT.parse`: 1,919 / 57k unexpected. `PSBTView`: 9,998 / 65k. `Transaction.parse`: 109,795 / 1.33M. `Descriptor.from_string`: 97 / 131k. `HDKey.from_string` and `address_to_scriptpubkey`: 0.                       |
-
-### Known defects to fix, each with a regression test that fails on baseline
-
-| #   | Defect                                                                                                                                                                                                                                         | Where                                                                                                                 |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| D1  | `OverflowError` when a CompactSize length exceeds `sys.maxsize`. There is no upper bound on length-prefixed reads, so a crafted length can request huge allocations on `FileIO` or MicroPython streams.                                        | `script.py:71`, `psbt.py:114` (`read_string`), `psbt.py:122` (`skip_string`), `psbtview.py:662`, `transaction.py:399` |
-| D2  | `compact.read_from` raises `RuntimeError` instead of a documented error type. It also accepts **non-canonical** CompactSize, e.g. `fd0100` → 1, which Bitcoin Core rejects.                                                                    | `compact.py`                                                                                                          |
-| D3  | `TypeError` when a PSBTv2 output lacks a required field, because `get_value` returns `None` and the result goes into `int.from_bytes`.                                                                                                         | `psbtview.py:737`, `script.py:64`                                                                                     |
-| D4  | `IndexError` in `HDKey.read_from` on short input (`stream.read(1)[0]`).                                                                                                                                                                        | `bip32.py:113-118`                                                                                                    |
-| D5  | `IndexError` on an empty derivation element such as `xpub…/0//1`.                                                                                                                                                                              | `descriptor/arguments.py:132`                                                                                         |
-| D6  | Miniscript nesting is unbounded: depth 1000 raises `RecursionError`. MicroPython's stack is far smaller than CPython's.                                                                                                                        | `descriptor/miniscript.py`, `descriptor/descriptor.py`                                                                |
-| D7  | Mutable default arguments are shared between instances. `InputScope().unknown is InputScope().unknown` is `True`. Mutating one leaks into the next and causes a "Duplicated key" error. 12 sites (ruff B006).                                  | `psbt.py`, `psbtview.py`, `transaction.py`, `script.py`, `liquid/pset.py`, `descriptor/arguments.py`                  |
-| D8  | `address_to_scriptpubkey` returns `None` for a valid base58 address with an unknown prefix. It does not check the payload length: a 5-byte payload yields the malformed script `76a914<5 bytes>88ac`. A bare `except:` hides the base58 error. | `script.py:176-197`                                                                                                   |
-| D9  | 7 bare `except:` clauses also catch `KeyboardInterrupt`/`SystemExit`. Narrow them (feature detection → `ImportError`/`Exception`).                                                                                                             | `base.py:67`, `hashes.py:11`, `script.py:186`, `util/__init__.py:5`, `util/secp256k1.py:10,74`, `liquid/pset.py:96`   |
-| D10 | `util/key.py` `generate_privkey` uses `random` (S311). Find out whether any library path can reach it. If one can, switch to `misc` secure randomness. If none can, make that explicit.                                                        | `util/key.py:372-395`                                                                                                 |
-| D11 | No BIP341 128-level depth limit was found in taptree parsing. Verify, then enforce.                                                                                                                                                            | `descriptor/taptree.py`                                                                                               |
-| D12 | `HDKey` derivation past depth 255 fails only at serialization time. It should raise `HDError` at derivation. Verify first.                                                                                                                     | `bip32.py`                                                                                                            |
-
-## 4. Target metrics (definition of done)
+## 3. Target metrics (definition of done)
 
 Each target must be reproducible with the stated command. Report baseline → final for each.
 
@@ -187,7 +158,7 @@ Leave the tree green with all tests passing after each task. Keep a checklist in
 ## 9. Final report (your last message)
 
 1. **Metrics table:** M1–M13 with baseline, final, target, the exact command, and met/not met.
-2. **Commits:** `git log --oneline dev..HEAD`.
+2. **Commits:** `git log --oneline f469-disco--pin..HEAD`.
 3. **Defects fixed:** ID → commit → regression test name. Include the new defects the fuzzer found.
 4. **Exception-type and strictness changes** visible to callers, matching the CHANGELOG.
 5. **Decisions needed:** section 7 items plus any you added, each with options and a recommendation.

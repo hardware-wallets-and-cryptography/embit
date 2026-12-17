@@ -1,7 +1,7 @@
 # MicroPython syntax check with `mpy-cross` (M11)
 
 Check that every module compiles for MicroPython with `mpy-cross`, metric M11 in
-[HARDENING_PROMPT.md](HARDENING_PROMPT.md).
+[HARDENING_PROMPT_CONTINUE.md](HARDENING_PROMPT_CONTINUE.md) (section 4).
 
 ```sh
 bash hardening-notes/scratch/s8/build_mp112.sh
