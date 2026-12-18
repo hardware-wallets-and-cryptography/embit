@@ -1,7 +1,9 @@
 from binascii import hexlify
 from unittest import TestCase
 import sys
-from embit.ec import PublicKey, PrivateKey, Signature, secp256k1
+from embit import base58
+from embit.ec import ECError, PublicKey, PrivateKey, Signature, secp256k1
+from embit.networks import NETWORKS
 from io import BytesIO
 
 if sys.implementation.name == "micropython":
@@ -89,3 +91,61 @@ class ECCTest(TestCase):
             self.assertEqual(str(priv), priv.to_base58())
             hash(priv)
             hash(pub)
+
+    def test_secret_is_checked(self):
+        """A secret must be 32 bytes and in [1, n-1]."""
+        for length in (0, 31, 33):
+            with self.assertRaises(ECError):
+                PrivateKey(b"\x01" * length)
+        with self.assertRaises(ECError):
+            PrivateKey(b"\x00" * 32)
+        self.assertEqual(PrivateKey(b"\x01" * 32).secret, b"\x01" * 32)
+
+    def test_wif_round_trips(self):
+        """wif() writes prefix, secret and flag; from_wif() reads them back."""
+        secret = bytes(range(1, 33))
+        for net in ("main", "test"):
+            prefix = NETWORKS[net]["wif"]
+            for compressed, flag in ((True, b"\x01"), (False, b"")):
+                key = PrivateKey(secret, compressed, NETWORKS[net])
+                wif = key.wif()
+                self.assertEqual(base58.decode_check(wif), prefix + secret + flag)
+                for parsed in (PrivateKey.from_wif(wif), PrivateKey.from_base58(wif)):
+                    self.assertEqual(parsed.secret, secret)
+                    self.assertEqual(parsed.compressed, compressed)
+                    self.assertEqual(parsed.network["wif"], prefix)
+                    self.assertEqual(parsed.wif(), wif)
+        # the network argument overrides the key's network
+        key = PrivateKey(secret, network=NETWORKS["main"])
+        for net in ("main", "test"):
+            payload = NETWORKS[net]["wif"] + secret + b"\x01"
+            self.assertEqual(base58.decode_check(key.wif(NETWORKS[net])), payload)
+            self.assertEqual(key.to_base58(NETWORKS[net]), key.wif(NETWORKS[net]))
+
+    def test_wif_errors(self):
+        """from_wif() refuses wrong lengths, compression flags and secrets."""
+        secret = bytes(range(1, 33))
+        prefix = NETWORKS["main"]["wif"]
+        for payload in (
+            secret[:31],  # 31 key bytes
+            secret + b"\x01\x01",  # 34 key bytes
+            secret + b"\x02",  # wrong compression flag
+            secret + b"\x00",
+            b"\x00" * 32,  # zero secret
+            b"\x00" * 32 + b"\x01",
+        ):
+            with self.assertRaises(ECError):
+                PrivateKey.from_wif(base58.encode_check(prefix + payload))
+
+    def test_private_key_verifies_its_signatures(self):
+        """PrivateKey.verify() and schnorr_verify() use its public key."""
+        key = PrivateKey(bytes(range(1, 33)))
+        msg = bytes(range(32))
+        other = bytes(range(1, 33))
+        sig = key.sign(msg)
+        self.assertTrue(key.verify(sig, msg))
+        self.assertFalse(key.verify(sig, other))
+        self.assertEqual(key.verify(sig, msg), key.get_public_key().verify(sig, msg))
+        ssig = key.schnorr_sign(msg)
+        self.assertTrue(key.schnorr_verify(ssig, msg))
+        self.assertFalse(key.schnorr_verify(ssig, other))
