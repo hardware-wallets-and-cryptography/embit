@@ -360,6 +360,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   BIP32 derivations (the signer's fingerprint with an empty path, or a
   descriptor key's origin path): they returned 2 for the one partial
   signature they added. The count now matches the signatures added.
+- `InputScope.update()` and `OutputScope.update()` replaced the Taproot
+  internal key with the other scope's even when it had none, so
+  `PSBTView.write_to()` dropped `PSBT_IN_TAP_INTERNAL_KEY` from every input
+  it merged a `sign_with()` signature stream into (`extra_input_streams`),
+  and `PSBT_OUT_TAP_INTERNAL_KEY` from outputs merged with
+  `extra_output_streams`; `PSBTView.sign_input()` dropped it from the scope
+  it merged `extra_scope_data` into. A scope without an internal key now
+  keeps the existing one, as Bitcoin Core's PSBT merge does.
 
 ## [Unreleased] – 2026-12-11
 
