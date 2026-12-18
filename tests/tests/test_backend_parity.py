@@ -237,3 +237,98 @@ class BackendParityTest(TestCase):
                     recovered = self.same("ecdsa_recover", other, msg)
                     if r == recid:
                         self.assertEqual(recovered, C.ec_pubkey_create(secret))
+
+    def test_argument_lengths(self):
+        # every bytes argument one byte short, one byte long and empty: both
+        # backends raise ValueError before calling into libsecp256k1, which
+        # would read the length it expects from any buffer
+        secret, msg, tweak = b32(7), b32(11), b32(13)
+        pub = C.ec_pubkey_create(secret)
+        sig = C.ecdsa_sign(msg, secret)
+        rsig = C.ecdsa_sign_recoverable(msg, secret)
+        compact = C.ecdsa_signature_serialize_compact(sig)
+        xonly = C.xonly_pubkey_from_pubkey(pub)[0]
+        keypair = C.keypair_create(secret)
+        calls = [
+            ("ec_pubkey_create", secret),
+            ("ec_pubkey_serialize", pub),
+            ("ec_seckey_verify", secret),
+            ("ec_privkey_negate", secret),
+            ("ec_pubkey_negate", pub),
+            ("ec_privkey_tweak_add", secret, tweak),
+            ("ec_pubkey_tweak_add", pub, tweak),
+            ("ec_privkey_add", secret, tweak),
+            ("ec_pubkey_add", pub, tweak),
+            ("ecdsa_sign", msg, secret, None, tweak),
+            ("ecdsa_verify", sig, msg, pub),
+            (COMPACT, compact),
+            ("ecdsa_signature_serialize_der", sig),
+            ("ecdsa_signature_serialize_compact", sig),
+            ("ecdsa_signature_normalize", sig),
+            ("xonly_pubkey_from_pubkey", pub),
+            ("keypair_create", secret),
+            ("schnorrsig_sign", msg, keypair, None, tweak),
+            ("schnorrsig_verify", C.schnorrsig_sign(msg, keypair), msg, xonly),
+            ("ecdsa_sign_recoverable", msg, secret),
+            ("ecdsa_recoverable_signature_serialize_compact", rsig),
+            ("ecdsa_recoverable_signature_parse_compact", compact, 0),
+            ("ecdsa_recoverable_signature_convert", rsig),
+            ("ecdsa_recover", rsig, msg),
+        ]
+        for name, *args in calls:
+            for i, arg in enumerate(args):
+                if not isinstance(arg, bytes):
+                    continue
+                for bad in (arg[:-1], arg + b"\x00", b""):
+                    if name == "schnorrsig_sign" and len(bad) == 32:
+                        continue  # a 32-byte keypair is a secret
+                    wrong = args[:i] + [bad] + args[i + 1 :]
+                    self.assertIs(self.same(name, *wrong), ValueError, (name, i))
+        # only the ctypes backend computes ECDH and multiplies keys
+        for name, *args in (
+            ("ecdh", pub, secret),
+            ("ec_privkey_tweak_mul", secret, tweak),
+            ("ec_pubkey_tweak_mul", pub, tweak),
+        ):
+            for i in range(2):
+                for bad in (args[i][:-1], args[i] + b"\x00", b""):
+                    wrong = args[:i] + [bad] + args[i + 1 :]
+                    self.assertIs(outcome(getattr(C, name), *wrong), ValueError)
+
+    def test_refused_values(self):
+        # values libsecp256k1 refuses: both backends raise ValueError
+        msg, a = b32(11), 12345
+        secret, pub = b32(a), C.ec_pubkey_create(b32(a))
+        for x in (0, N, N + 1, 2**256 - 1):
+            for name in ("ecdsa_sign", "ecdsa_sign_recoverable"):
+                self.assertIs(self.same(name, msg, b32(x)), ValueError, (name, x))
+        self.assertIs(self.same("ec_pubkey_serialize", pub, 0), ValueError)
+        # recoverable signatures with R or S of n or more
+        for r, s in ((N, 1), (1, N), (2**256 - 1, 1)):
+            for recid in range(4):
+                parsed = self.same(
+                    "ecdsa_recoverable_signature_parse_compact", b32(r) + b32(s), recid
+                )
+                self.assertIs(parsed, ValueError)
+        # tweaks that give 0 or the point at infinity, or are n or more; in
+        # place, as in test_tweaks
+        for t in (N - a, N, N + 1, 2**256 - 1):
+            for name, value in (
+                ("ec_privkey_tweak_add", secret),
+                ("ec_pubkey_tweak_add", pub),
+            ):
+                c = outcome(getattr(C, name), bytes(bytearray(value)), b32(t))
+                p = outcome(getattr(P, name), bytearray(value), b32(t))
+                self.assertIs(c, ValueError, (name, t))
+                self.assertIs(p, ValueError, (name, t))
+        # multiplying by 0 or by n or more
+        for t in (0, N, N + 1):
+            for name, value in (
+                ("ec_privkey_tweak_mul", secret),
+                ("ec_pubkey_tweak_mul", pub),
+            ):
+                c = outcome(getattr(C, name), bytes(bytearray(value)), b32(t))
+                self.assertIs(c, ValueError, (name, t))
+        # P + (-P) is the point at infinity
+        negated = C.ec_pubkey_create(b32(N - a))
+        self.assertIs(outcome(C.ec_pubkey_combine, pub, negated), ValueError)
