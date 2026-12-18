@@ -2,7 +2,8 @@
 
 embit has no script interpreter, so only inputs that spend P2PKH, P2PK or
 P2WPKH outputs are checked: their signatures must verify against the sighash
-that embit computes for them.
+that embit computes for them, and embit's builders must rebuild the scriptSig
+or witness of each P2PKH and P2WPKH input whose signature verifies.
 """
 
 import json
@@ -12,7 +13,7 @@ from unittest import TestCase
 
 from embit import ec
 from embit.base import EmbitError
-from embit.script import Script
+from embit.script import Script, script_sig_p2pkh, witness_p2wpkh
 from embit.transaction import SIGHASH, Transaction
 
 VECTORS = os.path.join(os.path.dirname(__file__), "data", "vectors")
@@ -160,3 +161,31 @@ class TxValidTest(TestCase):
                     self.assertTrue(valid)
         # the subset this test understands must not shrink unnoticed
         self.assertEqual(checked, 49)
+
+    def test_builders_rebuild_the_inputs(self):
+        """script_sig_p2pkh() and witness_p2wpkh() rebuild the scriptSig and
+        the witness of each P2PKH and P2WPKH input whose signature verifies."""
+        rebuilt = 0
+        for case in load_json("bitcoin-core", "tx_valid.json"):
+            if len(case) != 3 or not isinstance(case[0], list):
+                continue  # a comment
+            prevouts, raw, _ = case
+            tx = Transaction.parse(unhexlify(raw))
+            for i, sighash, sig, pub, legacy in spends(prevouts, tx):
+                der, hash_type = sig[:-1], sig[-1]
+                if not verifies(der, pub, lambda: sighash(hash_type)):
+                    continue
+                inp = tx.vin[i]
+                if legacy and len(pushes(inp.script_sig.data)) != 2:
+                    continue  # P2PK
+                signature = ec.Signature.parse(der)
+                key = ec.PublicKey.parse(pub)
+                rebuilt += 1
+                with self.subTest(txid=tx.txid().hex(), input=i, hash_type=hash_type):
+                    if legacy:
+                        built = script_sig_p2pkh(signature, key, hash_type)
+                        self.assertEqual(built, inp.script_sig)
+                    else:
+                        built = witness_p2wpkh(signature, key, hash_type)
+                        self.assertEqual(built, inp.witness)
+        self.assertEqual(rebuilt, 35)
