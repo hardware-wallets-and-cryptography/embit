@@ -1,16 +1,18 @@
 import sys
 from unittest import TestCase, skipUnless
-from embit.psbtview import PSBTView
+from embit.psbtview import PSBTView, read_write
 from embit.psbt import PSBT, InputScope, CompressMode, DerivationPath, PSBTError
 from embit.transaction import SIGHASH, Transaction, TransactionInput, TransactionOutput
 from embit import bip32, bip39, ec, script
-from binascii import a2b_base64, b2a_base64
+from embit.descriptor.arguments import Key
+from binascii import a2b_base64, b2a_base64, hexlify
 from io import BytesIO
 from .test_psbt import (
     _fee_attack_fixture,
     _assert_signature_mixing,
     _uncompressed_legacy_fixture,
 )
+from .test_taproot import TAPTREE_KEYS, TAPTREE_PSBT
 
 if sys.implementation.name == "cpython":
     import weakref
@@ -123,6 +125,24 @@ class _TamperedRereadView(PSBTView):
             self.reads += 1
             if self.reads > 1:
                 inp.witness_utxo.value = 1
+        return inp
+
+
+class _InvalidThenValidView(PSBTView):
+    """Serves input 1 with a previous transaction that doesn't match its
+    outpoint on the first read only (mutable storage)."""
+
+    reads = 0
+
+    def input(self, i, compress=None):
+        inp = super().input(i, compress=compress)
+        if i == 1:
+            self.reads += 1
+            if self.reads == 1:
+                inp.non_witness_utxo = Transaction(
+                    vin=[TransactionInput(b"\x09" * 32, 0)],
+                    vout=[inp.non_witness_utxo.vout[0]],
+                )
         return inp
 
 
@@ -1065,3 +1085,242 @@ class PSBTViewTest(TestCase):
                         compress=CompressMode.CLEAR_ALL,
                     )
                     self.assertTrue(len(ser2.getvalue()) < len(ser.getvalue()))
+
+    def test_indexes_are_checked(self):
+        """Every accessor that takes an index raises PSBTError outside its
+        range, on PSBTv0 and PSBTv2; seek_to_scope(None) seeks to the global
+        scope."""
+        spk = script.Script(b"\x51")
+        for b64 in PSBTS[:2]:
+            raw = a2b_base64(b64)
+            view = PSBTView.view(BytesIO(raw))
+            n_in, n_out = view.num_inputs, view.num_outputs
+            calls = [
+                lambda: view.input(-1),
+                lambda: view.input(n_in),
+                lambda: view.output(n_out),
+                lambda: view.vin(n_in),
+                lambda: view.vout(n_out),
+                lambda: view.seek_to_scope(n_in + n_out + 1),
+                lambda: view.sighash_legacy(n_in, spk),
+                lambda: view.sighash_segwit(n_in, spk, 1),
+                lambda: view.sighash_taproot(n_in, [spk] * n_in, [1] * n_in),
+                lambda: view.sighash_taproot(0, [spk] * n_in, [1] * (n_in - 1)),
+                lambda: view.sign_input(n_in, ROOT, BytesIO()),
+            ]
+            if view.tx is not None:
+                calls += [lambda: view.tx.vin(n_in), lambda: view.tx.vout(n_out)]
+            for call in calls:
+                with self.assertRaises(PSBTError):
+                    call()
+            self.assertEqual(view.seek_to_scope(None), len(PSBTView.MAGIC))
+            self.assertEqual(view.stream.read(4), raw[5:9])
+
+    def test_sighashes_match_transaction(self):
+        """PSBTView computes sighashes from the stream. They equal those of
+        Transaction, which Core's tx_valid.json and BIP341's vectors check,
+        for every sighash type, with an annex and with a leaf script."""
+        key = ec.PrivateKey(b"\x05" * 32).get_public_key()
+        spks = [script.p2pkh(key), script.p2wpkh(key), script.p2tr(key)]
+        tx = Transaction(
+            vin=[
+                TransactionInput(bytes([i + 1]) * 32, i, sequence=0xFFFFFFFD - i)
+                for i in range(3)
+            ],
+            vout=[TransactionOutput(1000 * (i + 1), spks[i]) for i in range(2)],
+            locktime=500,
+        )
+        values = [10_000, 20_000, 30_000]
+        view = PSBTView.view(BytesIO(PSBT(tx).serialize()))
+        leaf = script.Script(b"\x51")
+        for sighash in (
+            SIGHASH.DEFAULT,
+            SIGHASH.ALL,
+            SIGHASH.NONE,
+            SIGHASH.SINGLE,
+            SIGHASH.ALL | SIGHASH.ANYONECANPAY,
+            SIGHASH.NONE | SIGHASH.ANYONECANPAY,
+            SIGHASH.SINGLE | SIGHASH.ANYONECANPAY,
+        ):
+            for i in range(3):
+                self.assertEqual(
+                    view.sighash_legacy(i, spks[0], sighash),
+                    tx.sighash_legacy(i, spks[0], sighash=sighash),
+                )
+                self.assertEqual(
+                    view.sighash_segwit(i, spks[0], values[i], sighash),
+                    tx.sighash_segwit(i, spks[0], values[i], sighash=sighash),
+                )
+                if sighash & 0x7F == SIGHASH.SINGLE and i >= len(tx.vout):
+                    continue  # BIP341: SIGHASH_SINGLE needs an output
+                for annex, leaf_script in (
+                    (None, None),
+                    (b"\x50\x01", None),
+                    (None, leaf),
+                ):
+                    ext_flag = 0 if leaf_script is None else 1
+                    self.assertEqual(
+                        view.sighash_taproot(
+                            i,
+                            spks,
+                            values,
+                            sighash=sighash,
+                            ext_flag=ext_flag,
+                            annex=annex,
+                            script=leaf_script,
+                        ),
+                        tx.sighash_taproot(
+                            i,
+                            script_pubkeys=spks,
+                            values=values,
+                            sighash=sighash,
+                            ext_flag=ext_flag,
+                            annex=annex,
+                            script=leaf_script,
+                        ),
+                    )
+
+    def test_sign_taptree_like_psbt(self):
+        """PSBTView signs a Taproot tree's key path and leaves as PSBT does,
+        with SIGHASH_DEFAULT and with an explicit sighash, and writes the
+        leaf signatures to its stream."""
+        raw = PSBT.from_string(TAPTREE_PSBT).serialize()
+        for sighash in (SIGHASH.DEFAULT, SIGHASH.ALL):
+            psbt = PSBT.parse(raw)
+            view = PSBTView.view(BytesIO(raw))
+            leaf_sigs = {}
+            for key in TAPTREE_KEYS:
+                sigs = BytesIO()
+                count = view.sign_with(key, sigs, sighash)
+                self.assertEqual(count, psbt.sign_with(key, sighash))
+                sigs.seek(0)
+                signed = InputScope.read_from(sigs)
+                for leaf_key in signed.taproot_sigs:
+                    sig = signed.taproot_sigs[leaf_key]
+                    self.assertEqual(sig, psbt.inputs[0].taproot_sigs[leaf_key])
+                    leaf_sigs[leaf_key] = sig
+                if signed.final_scriptwitness is not None:
+                    self.assertEqual(
+                        signed.final_scriptwitness, psbt.inputs[0].final_scriptwitness
+                    )
+            self.assertEqual(len(leaf_sigs), len(psbt.inputs[0].taproot_sigs))
+            self.assertEqual(len(leaf_sigs), len(TAPTREE_KEYS) - 1)
+
+    def test_tapkey_skips_an_input_that_is_not_taproot(self):
+        """sign_input_with_tapkey() adds nothing to a SegWit v0 input."""
+        root, honest, _ = _fee_attack_fixture()
+        view = PSBTView.view(BytesIO(honest.serialize()))
+        scope = view.input(0)
+        key = root.derive([0]).key
+        self.assertEqual(view.sign_input_with_tapkey(key, 0, inp=scope), 0)
+        self.assertIsNone(scope.final_scriptwitness)
+        self.assertFalse(scope.taproot_sigs)
+        self.assertFalse(scope.partial_sigs)
+
+    def test_sign_with_descriptor_keys(self):
+        """A public descriptor key signs nothing; a WIF key signs its own
+        input; an extended key with an origin signs the inputs whose
+        derivations start with that origin, and no others."""
+        root, honest, _ = _fee_attack_fixture()
+        raw = honest.serialize()
+        child = root.derive([0])
+        pub = child.get_public_key()
+        fp = hexlify(root.my_fingerprint).decode()
+        for key, signed in (
+            (Key.from_string(root.to_public().to_base58()), 0),
+            (Key.from_string(child.key.wif()), 1),
+            (Key.from_string("[%s/0]" % fp + child.to_base58()), 1),
+            (Key.from_string("[%s/2]" % fp + root.to_base58()), 0),
+        ):
+            sigs = BytesIO()
+            self.assertEqual(PSBTView.view(BytesIO(raw)).sign_with(key, sigs), signed)
+            sigs.seek(0)
+            scopes = [InputScope.read_from(sigs) for _ in honest.inputs]
+            self.assertFalse(scopes[1].partial_sigs)
+            if signed:
+                sig = scopes[0].partial_sigs[pub]
+                self.assertTrue(
+                    pub.verify(ec.Signature.parse(sig[:-1]), honest.sighash(0))
+                )
+            else:
+                self.assertFalse(scopes[0].partial_sigs)
+
+    def test_input_sighash_type_is_respected(self):
+        """An input asking for another sighash is not signed; one asking for
+        SIGHASH_DEFAULT, Taproot's, is signed with SIGHASH_ALL on SegWit v0."""
+        root, honest, _ = _fee_attack_fixture()
+        pub = root.derive([0]).get_public_key()
+        for requested, signed in ((SIGHASH.NONE, 0), (SIGHASH.DEFAULT, 1)):
+            honest.inputs[0].sighash_type = requested
+            view = PSBTView.view(BytesIO(honest.serialize()))
+            sigs = BytesIO()
+            self.assertEqual(view.sign_input(0, root, sigs), signed)
+            sigs.write(b"\x00")
+            sigs.seek(0)
+            scope = InputScope.read_from(sigs)
+            if signed:
+                sig = scope.partial_sigs[pub]
+                self.assertEqual(sig[-1], SIGHASH.ALL)
+                self.assertTrue(
+                    pub.verify(ec.Signature.parse(sig[:-1]), honest.sighash(0))
+                )
+            else:
+                self.assertFalse(scope.partial_sigs)
+
+    def test_missing_utxo_errors(self):
+        """Without an input's UTXO the unchecked fee() and the Taproot
+        sighash of another input raise PSBTError."""
+        _, honest, _ = _fee_attack_fixture()
+        view = PSBTView.view(BytesIO(PSBT(honest.tx).serialize()))
+        with self.assertRaises(PSBTError) as error:
+            view.fee(verify_utxos=False)
+        self.assertEqual(str(error.exception), "Missing previous utxo on input 0")
+        _, psbt = _signing_fixture(2, "p2tr")
+        psbt.inputs[1].non_witness_utxo = None
+        psbt.inputs[1].witness_utxo = None
+        view = PSBTView.view(BytesIO(psbt.serialize()))
+        with self.assertRaises(PSBTError) as error:
+            view.sighash(0)
+        self.assertEqual(str(error.exception), "Missing input UTXO")
+
+    def test_merged_scope_must_keep_the_checked_utxo(self):
+        """sign_input() refuses extra_scope_data whose UTXO differs from the
+        one the checks read, and writes nothing."""
+        key, psbt = _signing_fixture(2, "p2tr")
+        for inp in psbt.inputs:
+            inp.non_witness_utxo = None
+        view = PSBTView.view(BytesIO(psbt.serialize()))
+        extra = InputScope()
+        extra.witness_utxo = TransactionOutput(1, psbt.inputs[0].utxo.script_pubkey)
+        sigs = BytesIO()
+        with self.assertRaises(PSBTError) as error:
+            view.sign_input(0, key, sigs, extra_scope_data=extra)
+        self.assertEqual(str(error.exception), "Input 0 changed after it was checked")
+        self.assertEqual(sigs.getvalue(), b"")
+
+    def test_read_write_copies_any_length(self):
+        """read_write() copies everything or exactly sz bytes, in chunks."""
+        data = bytes(range(80))
+        for size, sz in ((0, None), (32, None), (40, None), (64, 64), (80, 40)):
+            src = BytesIO(data[:size])
+            out = BytesIO()
+            res = read_write(src, out, sz)
+            expected = data[: size if sz is None else sz]
+            self.assertEqual(out.getvalue(), expected)
+            self.assertEqual(res, len(expected))
+
+    def test_input_found_invalid_must_stay_invalid(self):
+        """An input the checks found invalid that reads back valid later means
+        the storage changed: fee() and sign_with() raise PSBTError."""
+        root, honest, _ = _fee_attack_fixture()
+        raw = honest.serialize()
+        view = _InvalidThenValidView.view(BytesIO(raw))
+        with self.assertRaises(PSBTError) as error:
+            view.fee()
+        self.assertEqual(str(error.exception), "Input 1 changed after it was checked")
+        view = _InvalidThenValidView.view(BytesIO(raw))
+        sigs = BytesIO()
+        with self.assertRaises(PSBTError) as error:
+            view.sign_with(root, sigs)
+        self.assertEqual(str(error.exception), "Input 1 changed after it was checked")
+        self.assertEqual(sigs.getvalue(), b"")
