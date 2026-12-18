@@ -13,6 +13,7 @@ from embit.psbt import (
 )
 from embit.psbtview import PSBTView
 from embit.ec import PrivateKey, SchnorrSig, PublicKey
+from embit.hashes import tagged_hash
 from embit.transaction import (
     SIGHASH,
     Transaction,
@@ -331,6 +332,48 @@ class TaprootTest(TestCase):
         # check taptree signatures
         for sig in TAPTREE_SIGS[1:]:
             self.assertTrue(sig in psbt.inputs[0].taproot_sigs.values())
+
+    def test_sign_taptree_with_explicit_sighash(self):
+        """A sighash other than SIGHASH_DEFAULT is appended to every Taproot
+        signature, key path and script path (BIP341), and each signature
+        verifies against the sighash of its leaf."""
+        psbt = PSBT.from_string(TAPTREE_PSBT)
+        for key in TAPTREE_KEYS:
+            psbt.sign_with(key, SIGHASH.ALL)
+        inp = psbt.inputs[0]
+        witness = inp.final_scriptwitness.items[0]
+        self.assertEqual(len(witness), 65)
+        self.assertEqual(witness[64], SIGHASH.ALL)
+        self.assertEqual(inp.taproot_key_sig, witness)
+        leaves = {}
+        for sc in inp.taproot_scripts.values():
+            script = Script(sc[:-1])
+            leaf = tagged_hash("TapLeaf", bytes([sc[-1]]) + script.serialize())
+            leaves[leaf] = (script, sc[-1])
+        self.assertEqual(len(inp.taproot_sigs), len(TAPTREE_SIGS) - 1)
+        for (pub, leaf), sig in inp.taproot_sigs.items():
+            self.assertEqual(len(sig), 65)
+            self.assertEqual(sig[64], SIGHASH.ALL)
+            script, leaf_version = leaves[leaf]
+            h = psbt.sighash(
+                0,
+                sighash=SIGHASH.ALL,
+                ext_flag=1,
+                script=script,
+                leaf_version=leaf_version,
+            )
+            self.assertTrue(pub.schnorr_verify(SchnorrSig.parse(sig[:64]), h))
+
+    def test_tapkey_skips_an_input_that_is_not_taproot(self):
+        """sign_input_with_tapkey() adds nothing to a SegWit v0 input."""
+        root, honest, _ = _fee_attack_fixture()
+        inp = honest.inputs[0]
+        self.assertFalse(inp.is_taproot)
+        self.assertEqual(honest.sign_input_with_tapkey(root.derive([0]).key, 0), 0)
+        self.assertIsNone(inp.final_scriptwitness)
+        self.assertIsNone(inp.taproot_key_sig)
+        self.assertFalse(inp.taproot_sigs)
+        self.assertFalse(inp.partial_sigs)
 
     def test_owns(self):
         d = Descriptor.from_string("tr(%s/86h/1h/0h/{0,1}/*)" % KEY_A)

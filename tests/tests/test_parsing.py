@@ -323,6 +323,28 @@ class ParsingTest(TestCase):
             with self.assertRaises(PSBTError):
                 cls.read_from(BytesIO(field + field + b"\x00"), **kwargs)
 
+    def test_every_psbt_field_is_unique(self):
+        # BIP174: duplicate keys make a PSBT invalid. The fields with their
+        # own duplicate checks, which no test reached
+        pub = b"\x02" + XONLY
+        der_sig = b"\x30\x06\x02\x01\x01\x02\x01\x01\x01"  # r = s = 1, ALL
+        derivation = b"\x00\x01\x02\x03" + bytes(4)
+        for cls, key, value in (
+            (InputScope, b"\x02" + pub, der_sig),  # partial signature
+            (InputScope, b"\x05", b"\x51"),  # witness script
+            (InputScope, b"\x07", b"\x51"),  # final scriptSig
+            (InputScope, b"\x08", b"\x01\x01\x51"),  # final script witness
+            (InputScope, b"\x13", bytes(64)),  # taproot key signature
+            (InputScope, b"\x14" + XONLY + bytes(32), bytes(64)),  # script sig
+            (InputScope, b"\x15\xc0" + XONLY, b"\x51\xc0"),  # leaf script
+            (OutputScope, b"\x01", b"\x51"),  # witness script
+            (OutputScope, b"\x02" + pub, derivation),  # BIP32 derivation
+        ):
+            field = key_value(key, value)
+            cls.read_from(BytesIO(field + b"\x00"))
+            with self.assertRaises(PSBTError):
+                cls.read_from(BytesIO(field + field + b"\x00"))
+
     def test_psbt_derivations_have_fingerprints(self):
         # BIP174 and BIP371: a derivation is a 4-byte fingerprint and 4 bytes
         # per index, as Bitcoin Core requires. Values of up to 3 bytes were
