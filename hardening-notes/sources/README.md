@@ -8,7 +8,7 @@ of its upstream repository. Check them with:
 cd hardening-notes/sources && shasum -a 256 -c SHA256SUMS
 ```
 
-Every line must end in `OK` (43 files). To also check against upstream and
+Every line must end in `OK` (49 files). To also check against upstream and
 against `tests/tests/data/vectors`, run from the repository root (needs network;
 `--offline` skips the download):
 
@@ -27,12 +27,14 @@ repository root (`hardening-notes/embit-vectors/` is gitignored):
 ```sh
 mkdir -p hardening-notes/embit-vectors
 cp -R hardening-notes/sources hardening-notes/embit-vectors/dl
-python3 hardening-notes/tools/descvec.py hardening-notes/embit-vectors/dl/bitcoin-bips
+.venv/bin/python hardening-notes/tools/descvec.py hardening-notes/embit-vectors/dl/bitcoin-bips
 ```
 
 | Local file                                                                                                  | Upstream                                                                                                                                                             |
 | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `bitcoin-bips/bip-0NNN.mediawiki` (BIP32, 39, 146, 173, 174, 340, 341, 350, 370, 371, 380 to 387, 389, 390) | `https://raw.githubusercontent.com/bitcoin/bips/9f3d3bc6a60db16efbdc71ac8f7ea30217fc0c39/bip-0NNN.mediawiki`                                                         |
+| `bitcoin-bips/bip-0379.md`                                                                                  | same commit, `bip-0379.md`                                                                                                                                           |
+| `bitcoin-bips/bip-0379/` (5 vector files, as in `tests/tests/data/vectors`)                                 | same commit, `bip-0379/<file>`                                                                                                                                       |
 | `bitcoin-bips/bip-0340-test-vectors.csv`                                                                    | same commit, `bip-0340/test-vectors.csv`                                                                                                                             |
 | `bitcoin-bips/bip-0341-wallet-test-vectors.json`                                                            | same commit, `bip-0341/wallet-test-vectors.json`                                                                                                                     |
 | `bitcoin-core/consensus.h`                                                                                  | `https://raw.githubusercontent.com/bitcoin/bitcoin/4cf0f7c80cd4da7c7f79a958f7455c4bfd1f86aa/src/consensus/consensus.h`                                               |
