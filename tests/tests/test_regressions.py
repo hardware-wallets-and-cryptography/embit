@@ -800,3 +800,21 @@ class RegressionTest(TestCase):
                     Descriptor.from_string("wsh(%s)" % ms)
                 with self.assertRaises(MiniscriptError):
                     Miniscript.from_string(ms).verify()
+
+    def test_multi_a_is_not_nonzero(self):
+        """multi_a() inherited the properties of multi(), n included, so a
+        Taproot leaf with j:multi_a(...), or with j: over a fragment that got
+        n from multi_a(), passed the type checks. BIP379 gives multi_a only
+        d and u: its satisfaction may start with an empty signature."""
+        sec = [ec.PrivateKey(bytes([i + 1]) * 32).get_public_key() for i in range(3)]
+        x = [hexlify(p.xonly()).decode() for p in sec]
+        c = [hexlify(p.sec()).decode() for p in sec]
+        multi_a = "multi_a(1,%s,%s)" % (x[1], x[2])
+        m = Miniscript.read_from(BytesIO(multi_a.encode()), taproot=True)
+        self.assertEqual("".join(sorted(m.properties)), "du")
+        Descriptor.from_string("tr(%s,%s)" % (x[0], multi_a))
+        for leaf in ("j:%s" % multi_a, "j:and_v(v:after(1),%s)" % multi_a):
+            with self.assertRaises(MiniscriptError):
+                Descriptor.from_string("tr(%s,%s)" % (x[0], leaf))
+        # multi() is n, so j:multi() stays valid in wsh()
+        Descriptor.from_string("wsh(j:multi(1,%s,%s))" % (c[1], c[2]))

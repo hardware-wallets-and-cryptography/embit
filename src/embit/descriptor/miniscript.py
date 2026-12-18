@@ -817,6 +817,9 @@ class Sortedmulti(Multi):
 class MultiA(Multi):
     # <key1> CHECKSIG <key2> CHECKSIGADD ... <keyN> CHECKSIGNADD <k> NUMEQUAL
     NAME = "multi_a"
+    # BIP379: d; u. Unlike multi(), not n: a satisfaction may start with an
+    # empty signature
+    PROPS = "du"
     OPS_SIZE = 2
     NEXT_OPS_SIZE = 1
     # Bitcoin Core's MAX_PUBKEYS_PER_MULTI_A

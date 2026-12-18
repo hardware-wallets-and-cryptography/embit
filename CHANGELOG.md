@@ -98,6 +98,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is both dissatisfiable ("d") and unit ("u"), as BIP379 requires ("X is
   Bdu"). An X with only one of the two, such as `1`, `l:older(1)` or
   `and_v(v:pk(A),pk(B))`, was accepted in `wsh()`, `sh()` and Taproot leaves.
+- Miniscript `multi_a()` and `sortedmulti_a()` are "d" and "u" but not "n"
+  (nonzero), as BIP379 specifies; they had the properties of `multi()`. Taproot
+  leaves such as `j:multi_a(1,A,B)`, or `j:` over a fragment that took "n"
+  from `multi_a()`, raise `MiniscriptError`; they were accepted.
 - `tr()` descriptors whose multipath keys have different numbers of branches,
   such as `<0;1>` and `<2;3;4>`, raise `DescriptorError`, as BIP389 requires.
   They parsed and failed only when the extra branch was derived. Keys without
