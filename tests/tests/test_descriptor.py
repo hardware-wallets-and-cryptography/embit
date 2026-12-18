@@ -349,6 +349,187 @@ class DescriptorTest(TestCase):
 
             assert n_branches == d.num_branches
 
+    def test_descriptor_kinds(self):
+        """scriptpubkey_type() names the type of the scripts a descriptor
+        derives; the kind flags and the policy summaries follow the form."""
+        root, xpubs, _ = _account_keys()
+        for name, text in _descriptor_forms(xpubs):
+            d = Descriptor.from_string(text)
+            derived = d.derive(5, branch_index=1)
+            spk = derived.script_pubkey()
+            self.assertEqual(d.scriptpubkey_type(), spk.script_type())
+            top = derived.witness_script() or derived.redeem_script() or spk
+            self.assertEqual(d.script_len, len(top.data))
+            flags = (
+                bool(d.is_wrapped),
+                bool(d.is_legacy),
+                bool(d.is_segwit),
+                bool(d.is_pkh),
+                bool(d.is_taproot),
+            )
+            # wrapped, legacy, segwit, single-key, taproot
+            self.assertEqual(flags, DESCRIPTOR_KINDS[name][0], name)
+            self.assertEqual(d.brief_policy, DESCRIPTOR_KINDS[name][1], name)
+            self.assertEqual(d.full_policy, DESCRIPTOR_KINDS[name][2], name)
+
+    def test_owns_and_check_derivation(self):
+        """owns() accepts an input or output whose script is the one the
+        descriptor derives at the path of its BIP32 derivation, and nothing
+        else; check_derivation() finds that path."""
+        from embit.psbt import DerivationPath, InputScope, OutputScope
+        from embit.transaction import TransactionOutput
+
+        root, xpubs, accounts = _account_keys()
+        path = [0x80000000, 1, 5]  # account 0h, change branch, index 5
+        pub = accounts[0].derive([1, 5]).get_public_key()
+        hexkey = hexlify(ec.PrivateKey(b"\x07" * 32).get_public_key().sec()).decode()
+        forms = _descriptor_forms(xpubs) + [
+            # an internal key that isn't extended, a leaf key that is
+            ("tr-hex", "tr(%s,pk(%s/<0;1>/*))" % (hexkey[2:], xpubs[0])),
+        ]
+        for name, text in forms:
+            d = Descriptor.from_string(text)
+            der = DerivationPath(root.my_fingerprint, path)
+            self.assertEqual(d.check_derivation(der), (5, 1))
+            other_fp = DerivationPath(b"\x00" * 4, path)
+            self.assertIsNone(d.check_derivation(other_fp))
+            spk = d.derive(5, branch_index=1).script_pubkey()
+            wrong = d.derive(6, branch_index=1).script_pubkey()
+            for script_pubkey, derivation, owned in (
+                (spk, der, True),
+                (wrong, der, False),
+                (spk, other_fp, False),
+                (spk, None, False),
+            ):
+                for cls in (InputScope, OutputScope):
+                    scope = cls()
+                    if cls is InputScope:
+                        scope.witness_utxo = TransactionOutput(1000, script_pubkey)
+                    else:
+                        scope.script_pubkey = script_pubkey
+                    if derivation is not None and d.is_taproot:
+                        scope.taproot_bip32_derivations[pub] = ([], derivation)
+                    elif derivation is not None:
+                        scope.bip32_derivations[pub] = derivation
+                    self.assertEqual(d.owns(scope), owned, name)
+            # no script, or a script of another type
+            self.assertFalse(d.owns(OutputScope()))
+            scope = OutputScope()
+            scope.script_pubkey = spk
+            scope.bip32_derivations[pub] = der
+            for _, another in _descriptor_forms(xpubs):
+                other = Descriptor.from_string(another)
+                if other.scriptpubkey_type() != d.scriptpubkey_type():
+                    self.assertFalse(other.owns(scope))
+        # a key that isn't extended has no derivation to match
+        d = Descriptor.from_string("wpkh(%s)" % hexkey)
+        scope = OutputScope()
+        scope.script_pubkey = d.script_pubkey()
+        scope.bip32_derivations[pub] = DerivationPath(root.my_fingerprint, path)
+        self.assertFalse(d.owns(scope))
+        self.assertIsNone(d.check_derivation(scope.bip32_derivations[pub]))
+
+    def test_to_public_and_branch(self):
+        """to_public() replaces every private key by its public key and
+        keeps the scripts; branch(b) derives like derive(i, branch_index=b)."""
+        root, xpubs, accounts = _account_keys()
+        xprvs = [
+            "[%s/%dh]%s" % (hexlify(root.my_fingerprint).decode(), i, a.to_base58())
+            for i, a in enumerate(accounts)
+        ]
+        for template in (
+            "wsh(and_v(v:pk(%s/<0;1>/*),pk(%s/<0;1>/*)))",
+            "tr(%s/<0;1>/*,{pk(%s/<0;1>/*),pk(%s/<0;1>/*)})",
+            "wpkh(%s/<0;1>/*)",
+        ):
+            n = template.count("%s")
+            d = Descriptor.from_string(template % tuple(xprvs[:n]))
+            public = d.to_public()
+            self.assertTrue(all(k.is_private for k in d.keys))
+            self.assertFalse(any(k.is_private for k in public.keys))
+            self.assertEqual(str(public), template % tuple(xpubs[:n]))
+            for b in (0, 1):
+                expected = d.derive(3, branch_index=b).script_pubkey()
+                self.assertEqual(
+                    public.derive(3, branch_index=b).script_pubkey(), expected
+                )
+                self.assertEqual(d.branch(b).derive(3).script_pubkey(), expected)
+                self.assertEqual(d.branch(b).num_branches, 1)
+
+    def test_constructor_checks(self):
+        """A descriptor needs a key, miniscript or tree, and its top-level
+        miniscript must be of type B (BIP379)."""
+        with self.assertRaises(DescriptorError):
+            Descriptor()
+        key = hexlify(ec.PrivateKey(b"\x07" * 32).get_public_key().sec()).decode()
+        with self.assertRaises(DescriptorError) as error:
+            Descriptor.from_string("wsh(v:pk(%s))" % key)
+        self.assertEqual(str(error.exception), "Top level miniscript should be 'B'")
+
+
+DESCRIPTOR_KINDS = {
+    # name: ((wrapped, legacy, segwit, single key, taproot), brief, full policy)
+    "pkh": ((False, True, False, True, False), "single key", "single key"),
+    "wpkh": ((False, False, True, True, False), "single key", "single key"),
+    "sh-wpkh": ((True, False, True, True, False), "single key", "single key"),
+    "sh-multi": (
+        (False, True, False, False, False),
+        "1 of 2 multisig",
+        "1 of 2 multisig",
+    ),
+    "wsh-sortedmulti": (
+        (False, False, True, False, False),
+        "2 of 3 multisig (sorted)",
+        "2 of 3 multisig (sorted)",
+    ),
+    "sh-wsh-multi": (
+        (True, False, True, False, False),
+        "2 of 2 multisig",
+        "2 of 2 multisig",
+    ),
+    "wsh-miniscript": (
+        (False, False, True, False, False),
+        "miniscript",
+        "and_v(v:pk(A),pk(B))",
+    ),
+    "tr": ((False, False, True, False, True), "single key", "single key"),
+    "tr-tree": (
+        (False, False, True, False, True),
+        "taptree",
+        "tr(A,{pk(B),pk(C)})",
+    ),
+}
+
+
+def _account_keys():
+    """A root key, three account xpubs with their origins, and the accounts."""
+    from embit.bip32 import HDKey
+
+    root = HDKey.from_seed(bytes(range(32)))
+    fp = hexlify(root.my_fingerprint).decode()
+    accounts = [root.derive([0x80000000 + i]) for i in range(3)]
+    xpubs = [
+        "[%s/%dh]%s" % (fp, i, a.to_public().to_base58())
+        for i, a in enumerate(accounts)
+    ]
+    return root, xpubs, accounts
+
+
+def _descriptor_forms(xpubs):
+    """(name, descriptor) for each form, every key ranged with <0;1>/*."""
+    k = [x + "/<0;1>/*" for x in xpubs]
+    return [
+        ("pkh", "pkh(%s)" % k[0]),
+        ("wpkh", "wpkh(%s)" % k[0]),
+        ("sh-wpkh", "sh(wpkh(%s))" % k[0]),
+        ("sh-multi", "sh(multi(1,%s,%s))" % (k[0], k[1])),
+        ("wsh-sortedmulti", "wsh(sortedmulti(2,%s,%s,%s))" % tuple(k)),
+        ("sh-wsh-multi", "sh(wsh(multi(2,%s,%s)))" % (k[0], k[1])),
+        ("wsh-miniscript", "wsh(and_v(v:pk(%s),pk(%s)))" % (k[0], k[1])),
+        ("tr", "tr(%s)" % k[0]),
+        ("tr-tree", "tr(%s,{pk(%s),pk(%s)})" % tuple(k)),
+    ]
+
 
 # test that:
 # + str(d) == d
