@@ -345,6 +345,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prefix but its chain's. Such a WIF parsed into a key without a network,
   whose `wif()`, and the `to_string()` of a descriptor holding it, raised
   `TypeError`.
+- `hash()` of a `script.Witness` raised `TypeError`, as its `__hash__()`
+  hashed the list of items, so witnesses could not go in sets or be dict
+  keys. A witness hashes its serialization now, like every embit object, so
+  equal witnesses have equal hashes.
 
 ## [Unreleased] – 2026-12-11
 

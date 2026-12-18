@@ -116,9 +116,6 @@ class Witness(EmbitBase):
             items.append(data)
         return cls(items)
 
-    def __hash__(self):
-        return hash(self.items)
-
     def __len__(self):
         return len(self.items)
 
