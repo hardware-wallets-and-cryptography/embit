@@ -818,3 +818,15 @@ class RegressionTest(TestCase):
                 Descriptor.from_string("tr(%s,%s)" % (x[0], leaf))
         # multi() is n, so j:multi() stays valid in wsh()
         Descriptor.from_string("wsh(j:multi(1,%s,%s))" % (c[1], c[2]))
+
+    def test_ecdsa_extra_data_is_32_bytes(self):
+        """libsecp256k1's RFC6979 nonce function reads 32 bytes of extra
+        entropy, and the ctypes and MicroPython backends refuse any other
+        length. The pure-Python ecdsa_sign() signed with any length."""
+        secret, msg = b"\x11" * 32, b"\x22" * 32
+        pub = secp256k1.ec_pubkey_create(secret)
+        sig = secp256k1.ecdsa_sign(msg, secret, None, b"\x33" * 32)
+        self.assertTrue(secp256k1.ecdsa_verify(sig, msg, pub))
+        for n in (0, 1, 31, 33):
+            with self.assertRaises(ValueError):
+                secp256k1.ecdsa_sign(msg, secret, None, b"\x33" * n)

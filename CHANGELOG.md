@@ -353,6 +353,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the bytes after the 32nd). Both raise `ValueError` for extra data that isn't
   `None` or 32 bytes now; `ec.PrivateKey.sign()` and
   `ec.PrivateKey.schnorr_sign()` pass only `None` or 32 bytes.
+- On the pure-Python backend, `ecdsa_sign()` signed with extra data of any
+  length, where libsecp256k1's RFC6979 nonce function takes 32 bytes and the
+  ctypes and MicroPython backends raise `ValueError`. It raises `ValueError` for
+  extra data that isn't `None` or 32 bytes now.
 - `ec.PrivateKey.from_wif()` (and `from_base58()`, descriptors with WIF keys)
   raises `ECError` for a WIF whose version byte belongs to no network in
   `embit.networks.NETWORKS`, as Bitcoin Core's `DecodeSecret()` refuses any
