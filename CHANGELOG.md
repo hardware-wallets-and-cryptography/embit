@@ -368,6 +368,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `extra_output_streams`; `PSBTView.sign_input()` dropped it from the scope
   it merged `extra_scope_data` into. A scope without an internal key now
   keeps the existing one, as Bitcoin Core's PSBT merge does.
+- `==`, `hash()` and `serialize()` raised `NotImplementedError` for
+  `Descriptor`, `Miniscript`, `TapTree` and `Number` objects, and
+  `to_string()` did for the last three: `DescriptorBase` built them on a
+  `write_to()` that no descriptor class has. `TapLeaf.to_string()` raised
+  `UnicodeDecodeError`. They now use the string form, which `str()` already
+  gave: `to_string()` returns it, `serialize()` returns it as ASCII bytes,
+  and descriptors with the same string compare equal and hash the same.
+  `TapLeaf.serialize()` and `Key.serialize()` are unchanged.
 
 ## [Unreleased] – 2026-12-11
 
