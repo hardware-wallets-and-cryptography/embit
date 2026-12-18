@@ -8,7 +8,7 @@ the same hashes as the tables below. Check all copies with:
 cd tests/tests/data/vectors && shasum -a 256 -c SHA256SUMS
 ```
 
-Every line must end in `OK` (19 files). To also check against upstream and
+Every line must end in `OK` (24 files). To also check against upstream and
 against `hardening-notes/sources`, run from the repository root (needs network;
 `--offline` skips the download):
 
@@ -25,25 +25,30 @@ which the MicroPython runner imports, does not import them.
 `9f3d3bc6a60db16efbdc71ac8f7ea30217fc0c39`. Each URL is
 `https://raw.githubusercontent.com/bitcoin/bips/9f3d3bc6a60db16efbdc71ac8f7ea30217fc0c39/<file>`.
 
-| File                                | SHA-256                                                            | Used by                      |
-| ----------------------------------- | ------------------------------------------------------------------ | ---------------------------- |
-| `bip-0173.mediawiki`                | `b19eab06b264bbd15ad7f7d640fa34de8f4a8809fba8a6ecc3e165545b27a543` | `test_vectors_bech32.py`     |
-| `bip-0174.mediawiki`                | `1c73b0d4afe3bf1805656968010261964a3657bf116aa371201dec6d0999047f` | `test_vectors_psbt.py`       |
-| `bip-0340/test-vectors.csv`         | `34c9d1d9c3a88d524bc80778540dc43f8306ec249a7485293063c376db851c2d` | `test_vectors_schnorr.py`    |
-| `bip-0341/wallet-test-vectors.json` | `403e19fb81dd1f31e745699216308f61fb403774b2aafa87b631b8f7c042d37f` | `test_vectors_taproot.py`    |
-| `bip-0350.mediawiki`                | `63634b06aa8bae88b31929674736e74964c4598684269ac2b0b140c43a7a0dec` | `test_vectors_bech32.py`     |
-| `bip-0370.mediawiki`                | `b2b6e9099592fa04179383f9a1fd8b201fbeef4470f4c3f1c050d25589979c57` | `test_vectors_psbt`          |
-| `bip-0371.mediawiki`                | `c2e8143a3c9aee0ee38d863cf40947ddf8ee67b4f40a748fb6925ccc5ad4b791` | `test_vectors_psbt`          |
-| `bip-0380.mediawiki`                | `2abd2564a5a7f1905bc45d44255c39bdbae0cb1e7ad1c8b93a6e6c654eac0d2c` | `test_vectors_descriptor.py` |
-| `bip-0381.mediawiki`                | `f0f6060332f82454f61015815c824eea4b7b6684ce4892ef42d23e4e782fa817` | `test_vectors_descriptor.py` |
-| `bip-0382.mediawiki`                | `6cd2574998ca0d2141d1c487e70da2dfab47abd6a2dfcc3680af2c241f01fe9d` | `test_vectors_descriptor.py` |
-| `bip-0383.mediawiki`                | `c46f75e5869386c1852dd187725293822b9e3b761342a966fbcf99adaa112aa2` | `test_vectors_descriptor.py` |
-| `bip-0384.mediawiki`                | `9d6b32a619e021f50f4b1a07ed8f9d08cfea599c8f484e6b1360ada9aae8541c` | `test_vectors_descriptor.py` |
-| `bip-0385.mediawiki`                | `8c4963492f1d5b492808e5ece8be75f7f66def37f35d091074fdbfa98a6ddd08` | `test_vectors_descriptor.py` |
-| `bip-0386.mediawiki`                | `770121b4b33a50bfadfebcd94931dd0ad04159b9fbc1d3b3c3ae17fc0cc16de8` | `test_vectors_descriptor.py` |
-| `bip-0387.mediawiki`                | `92a1a95be774be27f3f373e15dcd8bf291f542cd62535dd1ccbd95bd1022464e` | `test_vectors_descriptor.py` |
-| `bip-0389.mediawiki`                | `dfe2d4673bb008565bbb5bcd01438de1c568ba0f46b1dd3bf09ee5df3bd29284` | `test_vectors_descriptor.py` |
-| `bip-0390.mediawiki`                | `9ec36e702689e8c910cc0d06d2950f32b6a6c66725af096a0731de465e3049af` | `test_vectors_descriptor.py` |
+| File                                 | SHA-256                                                            | Used by                      |
+| ------------------------------------ | ------------------------------------------------------------------ | ---------------------------- |
+| `bip-0173.mediawiki`                 | `b19eab06b264bbd15ad7f7d640fa34de8f4a8809fba8a6ecc3e165545b27a543` | `test_vectors_bech32.py`     |
+| `bip-0174.mediawiki`                 | `1c73b0d4afe3bf1805656968010261964a3657bf116aa371201dec6d0999047f` | `test_vectors_psbt.py`       |
+| `bip-0340/test-vectors.csv`          | `34c9d1d9c3a88d524bc80778540dc43f8306ec249a7485293063c376db851c2d` | `test_vectors_schnorr.py`    |
+| `bip-0341/wallet-test-vectors.json`  | `403e19fb81dd1f31e745699216308f61fb403774b2aafa87b631b8f7c042d37f` | `test_vectors_taproot.py`    |
+| `bip-0350.mediawiki`                 | `63634b06aa8bae88b31929674736e74964c4598684269ac2b0b140c43a7a0dec` | `test_vectors_bech32.py`     |
+| `bip-0370.mediawiki`                 | `b2b6e9099592fa04179383f9a1fd8b201fbeef4470f4c3f1c050d25589979c57` | `test_vectors_psbt`          |
+| `bip-0371.mediawiki`                 | `c2e8143a3c9aee0ee38d863cf40947ddf8ee67b4f40a748fb6925ccc5ad4b791` | `test_vectors_psbt`          |
+| `bip-0379/edge_cases.txt`            | `c7422317e2ab2d4555ec1e9d5acf907bb3a60c4960c7177fa3018258228a7725` | `test_vectors_miniscript.py` |
+| `bip-0379/invalid.txt`               | `3b3a7b3af6619ea823012cb14cb1471df7aeb5e9a835a11de461cf0763c1541b` | `test_vectors_miniscript.py` |
+| `bip-0379/scripts_from_rust.tsv`     | `dbfc5345f16119a33a8082e413c03559f30172b5d3d781b6a0c8c7870b50d5f8` | `test_vectors_miniscript.py` |
+| `bip-0379/scripts_from_rust_tap.tsv` | `dc48b49be587e63aacbebc2bbc2e71182960936830ea398b4bafbb38bec98280` | `test_vectors_miniscript.py` |
+| `bip-0379/valid_from_alloy.txt`      | `297d5b90eccba57d3775ffd5935e72e3a9af3994031e8bbb2f7bb7bdc80fac2b` | `test_vectors_miniscript.py` |
+| `bip-0380.mediawiki`                 | `2abd2564a5a7f1905bc45d44255c39bdbae0cb1e7ad1c8b93a6e6c654eac0d2c` | `test_vectors_descriptor.py` |
+| `bip-0381.mediawiki`                 | `f0f6060332f82454f61015815c824eea4b7b6684ce4892ef42d23e4e782fa817` | `test_vectors_descriptor.py` |
+| `bip-0382.mediawiki`                 | `6cd2574998ca0d2141d1c487e70da2dfab47abd6a2dfcc3680af2c241f01fe9d` | `test_vectors_descriptor.py` |
+| `bip-0383.mediawiki`                 | `c46f75e5869386c1852dd187725293822b9e3b761342a966fbcf99adaa112aa2` | `test_vectors_descriptor.py` |
+| `bip-0384.mediawiki`                 | `9d6b32a619e021f50f4b1a07ed8f9d08cfea599c8f484e6b1360ada9aae8541c` | `test_vectors_descriptor.py` |
+| `bip-0385.mediawiki`                 | `8c4963492f1d5b492808e5ece8be75f7f66def37f35d091074fdbfa98a6ddd08` | `test_vectors_descriptor.py` |
+| `bip-0386.mediawiki`                 | `770121b4b33a50bfadfebcd94931dd0ad04159b9fbc1d3b3c3ae17fc0cc16de8` | `test_vectors_descriptor.py` |
+| `bip-0387.mediawiki`                 | `92a1a95be774be27f3f373e15dcd8bf291f542cd62535dd1ccbd95bd1022464e` | `test_vectors_descriptor.py` |
+| `bip-0389.mediawiki`                 | `dfe2d4673bb008565bbb5bcd01438de1c568ba0f46b1dd3bf09ee5df3bd29284` | `test_vectors_descriptor.py` |
+| `bip-0390.mediawiki`                 | `9ec36e702689e8c910cc0d06d2950f32b6a6c66725af096a0731de465e3049af` | `test_vectors_descriptor.py` |
 
 ## bitcoin-core
 
