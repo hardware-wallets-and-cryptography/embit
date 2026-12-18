@@ -347,6 +347,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on the ctypes backend, which ignored libsecp256k1's refusal, and n or 0 on
   the pure-Python backend, which raised `OverflowError` above n. Both raise
   `ValueError` now.
+- On the ctypes backend, `ecdsa_sign()` took `b""` as extra data and
+  `schnorrsig_sign()` took auxiliary data of any length, so libsecp256k1, which
+  reads 32 bytes from that pointer, read past the end of the buffer (or ignored
+  the bytes after the 32nd). Both raise `ValueError` for extra data that isn't
+  `None` or 32 bytes now; `ec.PrivateKey.sign()` and
+  `ec.PrivateKey.schnorr_sign()` pass only `None` or 32 bytes.
 - `ec.PrivateKey.from_wif()` (and `from_base58()`, descriptors with WIF keys)
   raises `ECError` for a WIF whose version byte belongs to no network in
   `embit.networks.NETWORKS`, as Bitcoin Core's `DecodeSecret()` refuses any

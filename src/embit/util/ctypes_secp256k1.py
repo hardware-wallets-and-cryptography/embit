@@ -686,7 +686,8 @@ def ecdsa_sign(msg, secret, nonce_function=None, extra_data=None, context=_secp.
         raise ValueError("Message should be 32 bytes long")
     if len(secret) != 32:
         raise ValueError("Secret key should be 32 bytes long")
-    if extra_data and len(extra_data) != 32:
+    # libsecp256k1 reads 32 bytes from any extra data pointer, even b""
+    if extra_data is not None and len(extra_data) != 32:
         raise ValueError("Extra data should be 32 bytes long")
     sig = bytes(64)
     r = _secp.secp256k1_ecdsa_sign(
@@ -872,6 +873,9 @@ def schnorrsig_sign(
 ):
     if len(msg) != 32:
         raise ValueError("Message should be 32 bytes long")
+    # BIP340's auxiliary random data: libsecp256k1 reads 32 bytes
+    if extra_data is not None and len(extra_data) != 32:
+        raise ValueError("Extra data should be 32 bytes long")
     if len(keypair) == 32:
         keypair = keypair_create(keypair, context=context)
     with _lock:

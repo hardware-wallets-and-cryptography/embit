@@ -312,3 +312,25 @@ class BindingsTest(TestCase):
             for secret in (0, n, n + 1, 2**256 - 1):
                 with self.assertRaises(ValueError):
                     secp256k1.ec_privkey_negate(secret.to_bytes(32, "big"))
+
+    @skip_unless_backend(
+        _SCHNORR_AVAILABLE,
+        "ctypes backend missing schnorr symbols; skipping parity checks",
+    )
+    def test_signing_extra_data_is_32_bytes(self):
+        # libsecp256k1 reads 32 bytes of extra data for RFC6979 and of
+        # auxiliary randomness for BIP340 from any pointer it gets. The ctypes
+        # backend passed b"" to ecdsa_sign(), and any length to
+        # schnorrsig_sign(), so libsecp256k1 read past the buffer.
+        secret, msg = sha256(b"secret").digest(), sha256(b"msg").digest()
+        extra = sha256(b"extra").digest()
+        for name in ("ecdsa_sign", "schnorrsig_sign"):
+            c = getattr(ctypes_secp256k1, name)
+            p = getattr(py_secp256k1, name)
+            # the pure-Python backend checks BIP340's and libsecp256k1's
+            # results through the parity and vector tests
+            self.assertEqual(c(msg, secret), p(msg, secret))
+            self.assertEqual(c(msg, secret, None, extra), p(msg, secret, None, extra))
+            for bad in (b"", extra[:1], extra[:31], extra + b"\x00"):
+                with self.assertRaises(ValueError, msg=(name, len(bad))):
+                    c(msg, secret, None, bad)
