@@ -1241,6 +1241,7 @@ class PSBTView:
             sc = inp.signing_script
 
             # check if root is included in the script
+            root_signed = False
             if sec in sc.data or pkh in sc.data:
                 # a descriptor key has no sign(): use its private key
                 signer = root.private_key if hasattr(root, "origin") else root
@@ -1248,7 +1249,11 @@ class PSBTView:
                 # sig plus sighash flag
                 inp.partial_sigs[rootpub] = sig.serialize() + bytes([inp_sighash])
                 counter += 1
+                root_signed = True
             for prv, pub in derived_keypairs:
+                # the root's own key, also listed in the derivations: signed above
+                if root_signed and pub == rootpub:
+                    continue
                 der_sec = pub.sec()
                 der_pkh = hashes.hash160(der_sec)
                 # same script-membership check as for the root key above -

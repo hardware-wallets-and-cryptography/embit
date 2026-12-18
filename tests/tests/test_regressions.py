@@ -18,7 +18,7 @@ from embit.descriptor.arguments import AllowedDerivation, Key
 from embit.descriptor.checksum import add_checksum, checksum
 from embit.descriptor.errors import DescriptorError
 from embit.networks import NETWORKS
-from embit.psbt import PSBT, InputScope, OutputScope
+from embit.psbt import PSBT, DerivationPath, InputScope, OutputScope
 from embit.psbtview import PSBTView
 from embit.script import Witness, p2wpkh
 from embit.transaction import Transaction, TransactionInput, TransactionOutput
@@ -647,3 +647,44 @@ class RegressionTest(TestCase):
             stream = BytesIO()
             self.assertEqual(PSBTView.view(BytesIO(raw)).sign_with(signer, stream), 1)
             self.assertEqual(stream.getvalue(), expected_stream.getvalue())
+
+    def test_signature_count_matches_signatures_added(self):
+        """sign_with() counted one signature twice when the signer's own key,
+        in the input's script, was also listed in its derivations (the
+        signer's fingerprint with an empty path, or a descriptor key's
+        origin): it signed as the root and again as the derived key."""
+        root = HDKey.from_seed(bytes(range(32)))
+        child = root.derive([0])
+        origin = "[%s/0]" % hexlify(root.my_fingerprint).decode()
+        for key, signer, path in (
+            (root, root, []),
+            (child, Key.from_string(origin + child.to_base58()), [0]),
+        ):
+            spk = p2wpkh(key)
+            prev = Transaction(
+                vin=[TransactionInput(b"\x01" * 32, 0)],
+                vout=[TransactionOutput(10000, spk)],
+            )
+            psbt = PSBT(
+                Transaction(
+                    vin=[TransactionInput(prev.txid(), 0)],
+                    vout=[TransactionOutput(9000, spk)],
+                )
+            )
+            psbt.inputs[0].non_witness_utxo = prev
+            pub = key.get_public_key()
+            psbt.inputs[0].bip32_derivations[pub] = DerivationPath(
+                root.my_fingerprint, path
+            )
+            raw = psbt.serialize()
+            signed = PSBT.parse(raw)
+            self.assertEqual(signed.sign_with(signer), 1)
+            self.assertEqual(list(signed.inputs[0].partial_sigs), [pub])
+            stream = BytesIO()
+            self.assertEqual(PSBTView.view(BytesIO(raw)).sign_with(signer, stream), 1)
+            # the stream holds the one partial signature and the separator
+            sig = signed.inputs[0].partial_sigs[pub]
+            self.assertEqual(
+                stream.getvalue(),
+                bytes([34, 2]) + pub.sec() + bytes([len(sig)]) + sig + b"\x00",
+            )

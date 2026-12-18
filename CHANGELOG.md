@@ -355,6 +355,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `wpkh(<xprv>)`, and that key's own public key was in an input's script:
   they called `sign()` on the descriptor key, which has none. They sign with
   its private key now, as they do for a WIF descriptor key.
+- `PSBT.sign_with()` and `PSBTView.sign_with()` counted one signature twice
+  when the signer's own key, in an input's script, was also in the input's
+  BIP32 derivations (the signer's fingerprint with an empty path, or a
+  descriptor key's origin path): they returned 2 for the one partial
+  signature they added. The count now matches the signatures added.
 
 ## [Unreleased] – 2026-12-11
 
