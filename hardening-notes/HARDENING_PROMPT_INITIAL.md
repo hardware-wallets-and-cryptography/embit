@@ -1,5 +1,7 @@
 # Task: harden `embit` against malformed input and lock it in with measurable gates
 
+**Interpreters, the user's rule: only Python 3.10 and the custom MicroPython 1.12 build (f469-disco's pins, built by `hardening-notes/scratch/s8/build_mp112.sh`) may run, for every test, check, tool and build. Never another CPython, another MicroPython or `mpy-cross` from PyPI. Details: "Interpreters" in `hardening-notes/README.md`.**
+
 You are working in the `embit` repository (Python package in `src/embit`). Work autonomously. Measure first, fix with tests, commit in small steps, and finish with a metrics report.
 
 ## 1. Context
@@ -12,7 +14,7 @@ You are working in the `embit` repository (Python package in `src/embit`). Work 
   3. Never return a silently wrong result, such as `None` or a malformed script.
 - PSBT signing and verification were hardened recently (see `git log`, `docs/api/psbt.md`). Treat that logic as stable. Add regression tests only. Do not redesign it.
 - Read first:
-  - `README.md`, `docs/api/psbt.md`, `SECURITY.md`, `CHANGELOG.md`.
+  - `README.md`, `docs/api/psbt.md`, `CHANGELOG.md`.
   - `.github/workflows/ci.yml`, `pyproject.toml`, `secp256k1/README.md`.
   - `tests/tests/test_parsing.py`. Reuse its `SequentialStream` and `TrackingStream` helpers.
   - `git log --oneline -40`.
@@ -34,9 +36,14 @@ You are working in the `embit` repository (Python package in `src/embit`). Work 
    - Stricter parsing is allowed only where Bitcoin Core or the relevant BIP rejects the input. Cite the source in the commit body.
 5. **Do not touch** the `secp256k1/secp256k1-zkp` submodule pointer, `.gitmodules`, release workflows or `RELEASING.md`.
 6. **Git**
-   - Work on a new branch `hardening--base-pin`. Do not push or open PRs.
+   - Work on the branch `hardening--base-pin`. Do not push or open PRs.
    - Commit style matches history: `area: imperative lowercase summary` (e.g. `psbt, psbtview: ...`), with a body that explains why.
-   - One logical change per commit. A fix and its regression test go in the same commit. The test suite passes at every commit.
+   - One logical change per commit.
+   - A fix and its regression test go in the same commit.
+   - The test suite must pass at every commit.
+   - Commit with `PRE_COMMIT_HOME=$PWD/hardening-notes/embit-hardening/pre-commit`, so the black hook runs on Python 3.10.
+   - Write the message file and run `git commit` one after the other, never in parallel.
+   - Rewrite history only when the user asks (the procedure is in the continuation notes).
 7. **No metric gaming**
    - Do not blanket-wrap entry points in `try/except Exception`. Fix each crash at its site.
    - Do not add `# pragma: no cover`, new coverage `omit` entries, or lowered thresholds.
