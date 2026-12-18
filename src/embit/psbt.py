@@ -1478,7 +1478,9 @@ class PSBT(EmbitBase):
 
             # check if root itself is included in the script
             if sec in sc.data or pkh in sc.data:
-                sig = root.sign(h)
+                # a descriptor key has no sign(): use its private key
+                signer = root.private_key if hasattr(root, "origin") else root
+                sig = signer.sign(h)
                 # sig plus sighash flag
                 inp.partial_sigs[rootpub] = sig.serialize() + bytes([inp_sighash])
                 counter += 1

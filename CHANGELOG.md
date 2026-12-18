@@ -349,6 +349,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hashed the list of items, so witnesses could not go in sets or be dict
   keys. A witness hashes its serialization now, like every embit object, so
   equal witnesses have equal hashes.
+- `PSBT.sign_with()` and `PSBTView.sign_with()` (and the PSET classes that
+  inherit them) raised `AttributeError` when the signer was an extended
+  private descriptor key, or a descriptor holding one such as
+  `wpkh(<xprv>)`, and that key's own public key was in an input's script:
+  they called `sign()` on the descriptor key, which has none. They sign with
+  its private key now, as they do for a WIF descriptor key.
 
 ## [Unreleased] – 2026-12-11
 

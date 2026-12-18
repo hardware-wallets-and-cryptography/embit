@@ -14,13 +14,14 @@ from embit import base58, bech32, ec
 from embit.base import EmbitBase, EmbitError
 from embit.bip32 import HARDENED_INDEX, HDError, HDKey, detect_version, parse_path
 from embit.descriptor import Descriptor
-from embit.descriptor.arguments import AllowedDerivation
+from embit.descriptor.arguments import AllowedDerivation, Key
 from embit.descriptor.checksum import add_checksum, checksum
 from embit.descriptor.errors import DescriptorError
 from embit.networks import NETWORKS
 from embit.psbt import PSBT, InputScope, OutputScope
-from embit.script import Witness
-from embit.transaction import Transaction, TransactionInput
+from embit.psbtview import PSBTView
+from embit.script import Witness, p2wpkh
+from embit.transaction import Transaction, TransactionInput, TransactionOutput
 from embit.script import address_to_scriptpubkey
 from embit.slip39 import Share, ShareSet, rs1024_create_checksum
 from embit.util import secp256k1
@@ -613,3 +614,36 @@ class RegressionTest(TestCase):
         self.assertEqual(hash(Witness()), hash(Witness([])))
         self.assertEqual(len(set([a, b, Witness()])), 2)
         self.assertEqual({a: 1}[b], 1)
+
+    def test_descriptor_key_signs_its_own_input(self):
+        """PSBT.sign_with() and PSBTView.sign_with() raised AttributeError
+        for an extended private descriptor key whose own public key is in
+        the input's script: they called sign() on the descriptor key."""
+        key = HDKey.from_seed(bytes(range(32))).derive([0])
+        spk = p2wpkh(key)
+        prev = Transaction(
+            vin=[TransactionInput(b"\x01" * 32, 0)],
+            vout=[TransactionOutput(10000, spk)],
+        )
+        psbt = PSBT(
+            Transaction(
+                vin=[TransactionInput(prev.txid(), 0)],
+                vout=[TransactionOutput(9000, spk)],
+            )
+        )
+        psbt.inputs[0].non_witness_utxo = prev
+        raw = psbt.serialize()
+        desc = Descriptor.from_string("wpkh(%s)" % key.to_base58())
+        expected = PSBT.parse(raw)
+        self.assertEqual(expected.sign_with(key), 1)
+        expected_stream = BytesIO()
+        self.assertEqual(PSBTView.view(BytesIO(raw)).sign_with(key, expected_stream), 1)
+        for signer in (desc, desc.keys[0], Key.from_string(key.to_base58())):
+            signed = PSBT.parse(raw)
+            self.assertEqual(signed.sign_with(signer), 1)
+            self.assertEqual(
+                signed.inputs[0].partial_sigs, expected.inputs[0].partial_sigs
+            )
+            stream = BytesIO()
+            self.assertEqual(PSBTView.view(BytesIO(raw)).sign_with(signer, stream), 1)
+            self.assertEqual(stream.getvalue(), expected_stream.getvalue())
