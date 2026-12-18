@@ -16,7 +16,7 @@ from embit.bip32 import HARDENED_INDEX, HDError, HDKey, detect_version, parse_pa
 from embit.descriptor import Descriptor
 from embit.descriptor.arguments import AllowedDerivation, Key, Number, Raw
 from embit.descriptor.checksum import add_checksum, checksum
-from embit.descriptor.errors import DescriptorError
+from embit.descriptor.errors import DescriptorError, MiniscriptError
 from embit.descriptor.miniscript import Miniscript
 from embit.descriptor.taptree import TapLeaf, TapTree
 from embit.networks import NETWORKS
@@ -772,3 +772,31 @@ class RegressionTest(TestCase):
                 self.assertEqual(a.serialize(), b"\xc0\x22\x20" + xonly + b"\xac")
             else:
                 self.assertEqual(a.serialize(), text.encode())
+
+    def test_andor_needs_a_dissatisfiable_unit_condition(self):
+        """andor(X,Y,Z) and and_n(X,Y) took an X that was d or u but not both;
+        BIP379 requires X to be Bdu."""
+        k = [
+            hexlify(ec.PrivateKey(bytes([i + 1]) * 32).get_public_key().sec()).decode()
+            for i in range(4)
+        ]
+        # andor: u=uYuZ, and older() isn't u; and_v is never d
+        not_u = "andor(pk(%s),older(1),pk(%s))" % (k[0], k[1])
+        not_d = "and_v(v:pk(%s),pk(%s))" % (k[0], k[1])
+        for x, props in ((not_u, "d"), (not_d, "u"), ("pk(%s)" % k[0], "du")):
+            self.assertEqual(Descriptor.from_string("wsh(%s)" % x).miniscript.type, "B")
+            self.assertEqual(
+                "".join(p for p in "du" if p in Miniscript.from_string(x).properties),
+                props,
+            )
+            for ms in (
+                "andor(%s,pk(%s),pk(%s))" % (x, k[2], k[3]),
+                "and_n(%s,pk(%s))" % (x, k[2]),
+            ):
+                if props == "du":
+                    Descriptor.from_string("wsh(%s)" % ms)
+                    continue
+                with self.assertRaises(MiniscriptError):
+                    Descriptor.from_string("wsh(%s)" % ms)
+                with self.assertRaises(MiniscriptError):
+                    Miniscript.from_string(ms).verify()
