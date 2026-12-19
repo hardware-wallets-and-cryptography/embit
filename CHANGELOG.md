@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `HDKey.parse()`, `read_from()`, `from_base58()` and `from_string()` raise
   `HDError` for an extended key shorter than 78 bytes. They used to raise
   `IndexError`, or `ECError` when only part of the key was missing.
+- `ec.Signature.parse()` and `read_from()` raise `ECError` for input shorter
+  than two bytes, which raised `IndexError`.
 - `HDKey.child()` and `derive()` raise `HDError` before deriving past depth
   255, which raised `ValueError` from the depth byte after the child key was
   computed, and for a negative index, which raised `OverflowError`.
@@ -81,6 +83,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `network` argument instead of the detected network. It now returns the
   default version of the main network, as for any other path it can't
   classify.
+- `ec.PrivateKey.from_wif()` (and `from_base58()`, descriptors with WIF keys)
+  raises `ECError` for a WIF whose version byte belongs to no network in
+  `embit.networks.NETWORKS`, as Bitcoin Core's `DecodeSecret()` refuses any
+  prefix but its chain's. Such a WIF parsed into a key without a network,
+  whose `wif()`, and the `to_string()` of a descriptor holding it, raised
+  `TypeError`.
 ## [0.8.2] - 2026-08-08
 
 ### Changed

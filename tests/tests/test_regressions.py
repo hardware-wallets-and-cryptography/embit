@@ -7,7 +7,9 @@ returned an unusable value.
 from binascii import hexlify, unhexlify
 from unittest import TestCase
 from embit import base58, bech32, ec
+from embit.base import EmbitBase, EmbitError
 from embit.bip32 import HARDENED_INDEX, HDError, HDKey, detect_version, parse_path
+from embit.descriptor import Descriptor
 from embit.networks import NETWORKS
 
 XPUB = (
@@ -43,6 +45,17 @@ class RegressionTest(TestCase):
             with self.assertRaises(HDError):
                 key.child(index)
 
+    def test_signature_short_input(self):
+        """ec.Signature.read_from() indexed a short read: IndexError."""
+        sig = ec.PrivateKey(b"\x11" * 32).sign(b"\x22" * 32).serialize()
+        self.assertEqual(ec.Signature.parse(sig).serialize(), sig)
+        for n in range(len(sig)):
+            with self.assertRaises((ec.ECError, ValueError)):
+                ec.Signature.parse(sig[:n])
+        for n in (0, 1):
+            with self.assertRaises(ec.ECError):
+                ec.Signature.parse(sig[:n])
+
     def test_detect_version_of_an_empty_path(self):
         """TypeError from detect_version() for an empty path without a network."""
         # nothing to detect: the default version of the main network, which
@@ -55,3 +68,22 @@ class RegressionTest(TestCase):
             self.assertEqual(
                 detect_version(path, network=NETWORKS["test"]), unhexlify("04358394")
             )
+
+    def test_wif_prefix_is_checked(self):
+        """A WIF whose version byte is no network's parsed into a key without a
+        network, whose wif(), and the to_string() of a descriptor holding it,
+        raised TypeError."""
+        secret = bytes(range(1, 33))
+        for prefix in (b"\x00", b"\x81", b"\xff"):
+            for flag in (b"", b"\x01"):
+                wif = base58.encode_check(prefix + secret + flag)
+                with self.assertRaises(ec.ECError):
+                    ec.PrivateKey.from_wif(wif)
+                with self.assertRaises(EmbitError):
+                    Descriptor.from_string("wpkh(%s)" % wif)
+        # the prefixes of the networks embit knows still parse and round trip
+        for net in ("main", "test"):
+            wif = ec.PrivateKey(secret, network=NETWORKS[net]).wif()
+            self.assertEqual(ec.PrivateKey.from_wif(wif).wif(), wif)
+            desc = "wpkh(%s)" % wif
+            self.assertEqual(Descriptor.from_string(desc).to_string(), desc)
