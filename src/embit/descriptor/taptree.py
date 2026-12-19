@@ -1,11 +1,17 @@
 from .errors import MiniscriptError
 from .base import DescriptorBase
-from .miniscript import Miniscript
+from .miniscript import Miniscript, _ScriptSize
 from ..hashes import tagged_hash
 from ..script import Script
 
 # BIP341: a control block holds at most 128 hashes, so no leaf is deeper
 MAX_TAPTREE_DEPTH = 128
+# Bitcoin Core's MaxScriptSize() for Tapscript miniscript. Consensus doesn't
+# limit leaf scripts, so Core keeps each one small enough that spending it with
+# the largest witness stays within MAX_STANDARD_TX_WEIGHT: 400000 minus
+# TX_BODY_LEEWAY_WEIGHT (378) and MAX_TAPSCRIPT_SAT_SIZE (70135), less the
+# 5-byte CompactSize of the result.
+MAX_TAPSCRIPT_SIZE = 329482
 
 
 class TapLeaf(DescriptorBase):
@@ -23,8 +29,11 @@ class TapLeaf(DescriptorBase):
 
     @classmethod
     def read_from(cls, s):
-        ms = Miniscript.read_from(s, taproot=True)
-        return cls(ms)
+        size = _ScriptSize(MAX_TAPSCRIPT_SIZE, "Taproot leaf script")
+        leaf = cls(Miniscript.read_from(s, taproot=True, size=size))
+        # the compiled size, now that cls() has type-checked the leaf
+        size.check(len(leaf.miniscript.compile()))
+        return leaf
 
     def serialize(self):
         if self.miniscript is None:

@@ -4,7 +4,10 @@ Each test names the defect it covers. Before its fix every input here raised
 an exception outside the error contract (EmbitError or ValueError), hung or
 returned an unusable value.
 """
+
+import sys
 from binascii import hexlify, unhexlify
+from io import BytesIO
 from unittest import TestCase
 
 from embit import base58, bech32, ec
@@ -229,6 +232,30 @@ class RegressionTest(TestCase):
                     Descriptor.from_string(desc)
         desc = Descriptor.from_string("wsh(older(000002147483647))")
         self.assertEqual(str(desc), "wsh(older(2147483647))")
+
+    def test_multisig_key_limits(self):
+        """multi() and multi_a() took any number of keys. Bitcoin Core allows
+        at most 20 (MAX_PUBKEYS_PER_MULTISIG) and 999 (MAX_PUBKEYS_PER_MULTI_A)."""
+
+        def keys(n):
+            return ",".join("%s/%d" % (XPUB, i) for i in range(n))
+
+        cases = [
+            ("multi", 20, "wsh(%s(1,%s))"),
+            ("sortedmulti", 20, "sh(wsh(%s(1,%s)))"),
+        ]
+        # a thousand keys don't fit MicroPython's 2 MB heap
+        if sys.implementation.name != "micropython":
+            cases.append(("multi_a", 999, "tr(%s,%%s(1,%%s))" % XPUB))
+            cases.append(
+                ("sortedmulti_a", 999, "tr(%s,{pk(%s),%%s(1,%%s)})" % (XPUB, XPUB))
+            )
+        for fn, limit, template in cases:
+            s = template % (fn, keys(limit))
+            self.assertEqual(str(Descriptor.from_string(s)), s)
+            s = template % (fn, keys(limit + 1))
+            with self.assertRaises(DescriptorError):
+                Descriptor.from_string(s)
 
     def test_taproot_leaves_are_type_checked(self):
         """Taproot leaves skipped the miniscript type checks that wsh() runs, so
@@ -485,3 +512,49 @@ class RegressionTest(TestCase):
                 self.assertEqual(a.serialize(), b"\xc0\x22\x20" + xonly + b"\xac")
             else:
                 self.assertEqual(a.serialize(), text.encode())
+
+    def test_andor_needs_a_dissatisfiable_unit_condition(self):
+        """andor(X,Y,Z) and and_n(X,Y) took an X that was d or u but not both;
+        BIP379 requires X to be Bdu."""
+        k = [
+            hexlify(ec.PrivateKey(bytes([i + 1]) * 32).get_public_key().sec()).decode()
+            for i in range(4)
+        ]
+        # andor: u=uYuZ, and older() isn't u; and_v is never d
+        not_u = "andor(pk(%s),older(1),pk(%s))" % (k[0], k[1])
+        not_d = "and_v(v:pk(%s),pk(%s))" % (k[0], k[1])
+        for x, props in ((not_u, "d"), (not_d, "u"), ("pk(%s)" % k[0], "du")):
+            self.assertEqual(Descriptor.from_string("wsh(%s)" % x).miniscript.type, "B")
+            self.assertEqual(
+                "".join(p for p in "du" if p in Miniscript.from_string(x).properties),
+                props,
+            )
+            for ms in (
+                "andor(%s,pk(%s),pk(%s))" % (x, k[2], k[3]),
+                "and_n(%s,pk(%s))" % (x, k[2]),
+            ):
+                if props == "du":
+                    Descriptor.from_string("wsh(%s)" % ms)
+                    continue
+                with self.assertRaises(MiniscriptError):
+                    Descriptor.from_string("wsh(%s)" % ms)
+                with self.assertRaises(MiniscriptError):
+                    Miniscript.from_string(ms).verify()
+
+    def test_multi_a_is_not_nonzero(self):
+        """multi_a() inherited the properties of multi(), n included, so a
+        Taproot leaf with j:multi_a(...), or with j: over a fragment that got
+        n from multi_a(), passed the type checks. BIP379 gives multi_a only
+        d and u: its satisfaction may start with an empty signature."""
+        sec = [ec.PrivateKey(bytes([i + 1]) * 32).get_public_key() for i in range(3)]
+        x = [hexlify(p.xonly()).decode() for p in sec]
+        c = [hexlify(p.sec()).decode() for p in sec]
+        multi_a = "multi_a(1,%s,%s)" % (x[1], x[2])
+        m = Miniscript.read_from(BytesIO(multi_a.encode()), taproot=True)
+        self.assertEqual("".join(sorted(m.properties)), "du")
+        Descriptor.from_string("tr(%s,%s)" % (x[0], multi_a))
+        for leaf in ("j:%s" % multi_a, "j:and_v(v:after(1),%s)" % multi_a):
+            with self.assertRaises(MiniscriptError):
+                Descriptor.from_string("tr(%s,%s)" % (x[0], leaf))
+        # multi() is n, so j:multi() stays valid in wsh()
+        Descriptor.from_string("wsh(j:multi(1,%s,%s))" % (c[1], c[2]))

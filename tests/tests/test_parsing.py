@@ -11,6 +11,8 @@ from embit.base import EmbitError
 from embit.descriptor import Descriptor
 from embit.descriptor.descriptor import MAX_P2SH_SCRIPT_SIZE, MAX_P2WSH_SCRIPT_SIZE
 from embit.descriptor.errors import DescriptorError
+from embit.descriptor.miniscript import MAX_MINISCRIPT_DEPTH, Miniscript, _ScriptSize
+from embit.descriptor.taptree import MAX_TAPSCRIPT_SIZE, MAX_TAPTREE_DEPTH
 from embit.psbt import CompressMode, InputScope, OutputScope, PSBT, PSBTError
 from embit.psbtview import GlobalTransactionView, PSBTView
 from embit.script import Script, Witness, address_to_scriptpubkey
@@ -21,6 +23,8 @@ from embit.transaction import (
     TransactionOutput,
 )
 from .test_psbtview import PSBTS
+
+# MicroPython's unix port has a 2 MB heap and an 80 KB stack
 MICROPYTHON = sys.implementation.name == "micropython"
 try:
     from time import perf_counter as clock
@@ -189,6 +193,117 @@ class ParsingTest(TestCase):
             Script.read_from(stream)
         self.assertEqual(stream.max_read, compact.MAX_SIZE)
 
+    def test_miniscript_nesting_is_bounded(self):
+        # Every level recursed while parsing, verifying and compiling: depth
+        # 1000 raised RecursionError, and far less overflows MicroPython.
+        key = "02" + hexlify(XONLY).decode()
+        deep = 1000 if MICROPYTHON else 10000
+        for desc in (
+            "wsh(" + "and_v(v:pk(%s)," % key * deep + "pk(%s)" % key + ")" * deep + ")",
+            "wsh(" + "c" * deep + ":pk_k(%s))" % key,
+            "wsh(" + "or_i(0," * deep + "pk(%s)" % key + ")" * deep + ")",
+        ):
+            start = clock()
+            with self.assertRaises(DescriptorError):
+                Descriptor.from_string(desc)
+            self.assertTrue(clock() - start < 1)
+        # and_v(v:older(1), ...) adds one level, its v:older(1) argument two
+        for levels in (MAX_MINISCRIPT_DEPTH - 2, MAX_MINISCRIPT_DEPTH - 1):
+            ms = "and_v(v:older(1)," * levels + "older(1)" + ")" * levels
+            if levels + 2 > MAX_MINISCRIPT_DEPTH:
+                with self.assertRaises(DescriptorError):
+                    Descriptor.from_string("wsh(%s)" % ms)
+                continue
+            desc = Descriptor.from_string("wsh(%s)" % ms)
+            self.assertEqual(str(desc), "wsh(%s)" % ms)
+            self.assertEqual(len(desc.miniscript), len(desc.miniscript.compile()))
+            self.assertEqual(desc.keys, [])
+            desc.script_pubkey()
+
+    def test_taptree_depth_is_bounded(self):
+        # BIP341 allows leaves 128 levels deep. Deeper trees parsed, and
+        # 10000 levels raised RecursionError.
+        leaf = "pk(%s)" % hexlify(XONLY).decode()
+        depths = (MAX_TAPTREE_DEPTH, MAX_TAPTREE_DEPTH + 1, 10000)
+        if MICROPYTHON:
+            # its stack holds about 50 levels (16 with a 32 KB stack), and
+            # 10000 levels don't fit its heap
+            depths = (16, MAX_TAPTREE_DEPTH + 1, 1000)
+        for depth in depths:
+            tree = ("{%s," % leaf) * depth + leaf + "}" * depth
+            desc = "tr(%s,%s)" % (hexlify(XONLY).decode(), tree)
+            if depth <= MAX_TAPTREE_DEPTH:
+                parsed = Descriptor.from_string(desc)
+                self.assertEqual(str(parsed), desc)
+                self.assertEqual(len(parsed.taptree.tweak()), 32)
+                continue
+            start = clock()
+            with self.assertRaises(DescriptorError):
+                Descriptor.from_string(desc)
+            self.assertTrue(clock() - start < 1)
+
+    def test_script_size_is_bounded_while_parsing(self):
+        # Miniscript was parsed to the end before its size was checked, so 1 MB
+        # of keys in wsh() took 2.3 s, and Taproot leaves had no limit at all.
+        # Bitcoin Core's miniscript Parse() stops once the script is larger
+        # than MaxScriptSize().
+        xonly = hexlify(XONLY).decode()
+
+        def miniscript(size, key):
+            # v:older(n) is n's push, CHECKSEQUENCEVERIFY and an OP_VERIFY that
+            # isn't counted while parsing; thresh(1,pk(key)) is the key's push,
+            # CHECKSIG, 1 and EQUAL; each a:0 adds 4 bytes
+            for n in (1, 17, 128, 32768):
+                push = 1 + (n > 16) + (n > 127) + (n > 32767)
+                rest = size - (push + 2) - (len(key) // 2 + 4)
+                if rest % 4 == 0:
+                    subs = ",a:0" * (rest // 4)
+                    return "and_v(v:older(%d),thresh(1,pk(%s)%s))" % (n, key, subs)
+
+        cases = [("sh(%s)", "02" + xonly, MAX_P2SH_SCRIPT_SIZE)]
+        # scripts at these limits are 900 to 82,000 fragments, more than
+        # MicroPython's heap holds once the tests are loaded
+        if not MICROPYTHON:
+            cases.append(("wsh(%s)", "02" + xonly, MAX_P2WSH_SCRIPT_SIZE))
+            cases.append(("sh(wsh(%s))", "02" + xonly, MAX_P2WSH_SCRIPT_SIZE))
+            cases.append(("tr(" + xonly + ",%s)", xonly, MAX_TAPSCRIPT_SIZE))
+        for template, key, limit in cases:
+            desc = Descriptor.from_string(template % miniscript(limit, key))
+            ms = desc.taptree.tree.miniscript if desc.taproot else desc.miniscript
+            self.assertEqual(len(ms.compile()), limit)
+            for size in (limit + 1, 4 * limit):
+                stream = BytesIO((template % miniscript(size, key)).encode())
+                with self.assertRaises(DescriptorError):
+                    Descriptor.read_from(stream)
+                # each a:0 is 4 characters, so parsing stopped near the limit
+                self.assertTrue(stream.seek(0, 1) < 2 * limit)
+        # the running size of each fragment and wrapper is its compiled size
+        k, h32, h20 = "02" + xonly, "ab" * 32, "cd" * 20
+        for taproot, items in (
+            (
+                False,
+                ["0", "1", "pk_k(%s)" % k, "pk_h(%s)" % k, "pk(%s)" % k, "pkh(%s)" % k]
+                + ["older(17)", "after(500000)", "sha256(%s)" % h32]
+                + ["hash256(%s)" % h32, "ripemd160(%s)" % h20, "hash160(%s)" % h20]
+                + ["andor(0,1,0)", "and_v(1,0)", "and_b(0,1)", "and_n(0,1)"]
+                + ["or_b(0,1)", "or_c(0,1)", "or_d(0,1)", "or_i(0,1)"]
+                + ["thresh(2,0,1,0)", "multi(1,%s,%s)" % (k, k)]
+                + ["sortedmulti(1,%s)" % k, "asctdjnlu:0", "v:pk(%s)" % k],
+            ),
+            (
+                True,
+                ["pk(%s)" % xonly, "multi_a(1,%s,%s)" % (xonly, xonly)]
+                + ["sortedmulti_a(1,%s)" % xonly],
+            ),
+        ):
+            for item in items:
+                size = _ScriptSize()
+                ms = Miniscript.read_from(BytesIO(item.encode()), taproot, size=size)
+                self.assertEqual(size.size, len(ms.compile()))
+        # v: appends OP_VERIFY after CHECKSEQUENCEVERIFY, checked once compiled
+        size = _ScriptSize()
+        ms = Miniscript.read_from(BytesIO(b"v:older(1)"), size=size)
+        self.assertEqual(size.size, len(ms.compile()) - 1)
 
     def test_megabyte_strings_are_bounded(self):
         # Base58 decoding and number parsing were quadratic: a 1 MB address

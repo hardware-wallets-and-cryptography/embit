@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MAX_P2SH_SCRIPT_SIZE` (520) and `MAX_P2WSH_SCRIPT_SIZE` (3600) in
   `embit.descriptor.descriptor`, the largest `sh()` and `wsh()` scripts a
   descriptor may compile to.
+- `MAX_TAPSCRIPT_SIZE` (329482) in `embit.descriptor.taptree`, the largest
+  script a Taproot leaf in a descriptor may compile to, as in Bitcoin Core.
 - `descriptor.checksum.check_checksum()`, which checks a descriptor's BIP380
   checksum, if it has one, and returns the descriptor without it.
 
@@ -68,15 +70,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and be at most 2^31 - 1, or parsing raises `ArgumentError`, as in Bitcoin
   Core. An empty number such as `older()` was read as 0 and accepted in
   Taproot leaves, and a 1 MB number took minutes to parse.
+- Miniscript nested deeper than `MAX_MINISCRIPT_DEPTH` (16 fragments and
+  wrappers, `embit.descriptor.miniscript`) raises `MiniscriptError` while
+  parsing. Deep nesting raised `RecursionError` (at about 1000 levels on
+  CPython and below 20 on MicroPython 1.12 with a 32 KB stack).
 - Taproot trees in `tr()` descriptors deeper than BIP341's 128 levels
   (`MAX_TAPTREE_DEPTH`, `embit.descriptor.taptree`) raise `MiniscriptError`.
   They were accepted, and very deep ones raised `RecursionError`.
+- `multi()` and `sortedmulti()` take at most 20 keys, and `multi_a()` and
+  `sortedmulti_a()` at most 999, as in Bitcoin Core (`MAX_PUBKEYS_PER_MULTISIG`
+  and `MAX_PUBKEYS_PER_MULTI_A`). Parsing raises `MiniscriptError` at the first
+  extra key; any number of keys was accepted before.
 - Taproot leaves in `tr()` descriptors get the miniscript type checks that
   `wsh()` already ran, and `TapLeaf` raises `MiniscriptError` for a leaf that
   fails them. Leaves such as `multi_a(2,K)`, `and_v(pk(A),pk(B))` or
   `v:pk(K)` were accepted and produced outputs whose script path can't be
   spent, and `multi_a(1)` raised `IndexError` when the output script was
   computed.
+- Miniscript `andor(X,Y,Z)` and `and_n(X,Y)` raise `MiniscriptError` unless X
+  is both dissatisfiable ("d") and unit ("u"), as BIP379 requires ("X is
+  Bdu"). An X with only one of the two, such as `1`, `l:older(1)` or
+  `and_v(v:pk(A),pk(B))`, was accepted in `wsh()`, `sh()` and Taproot leaves.
+- Miniscript `multi_a()` and `sortedmulti_a()` are "d" and "u" but not "n"
+  (nonzero), as BIP379 specifies; they had the properties of `multi()`. Taproot
+  leaves such as `j:multi_a(1,A,B)`, or `j:` over a fragment that took "n"
+  from `multi_a()`, raise `MiniscriptError`; they were accepted.
 - `tr()` descriptors whose multipath keys have different numbers of branches,
   such as `<0;1>` and `<2;3;4>`, raise `DescriptorError`, as BIP389 requires.
   They parsed and failed only when the extra branch was derived. Keys without
@@ -90,6 +108,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than 3600 bytes raise `DescriptorError`, as in Bitcoin Core. Funds sent to
   such a P2SH output can never be spent, and spending such a P2WSH output is
   not relayed.
+- Miniscript in `sh()`, `wsh()` and Taproot leaves stops parsing as soon as its
+  script is larger than the limit and raises `MiniscriptError`, as Bitcoin
+  Core's miniscript parser does. `sh()` and `wsh()` scripts used to be parsed
+  to the end before their size was checked: 1 MB of keys in `wsh()` took 2.3 s
+  on the pure-Python backend. Taproot leaves larger than `MAX_TAPSCRIPT_SIZE`
+  (329482 bytes, Bitcoin Core's `MaxScriptSize()` for Tapscript) were accepted.
 - `Descriptor.from_string()` checks the checksum after `#`, as BIP380 and
   Bitcoin Core's `CheckChecksum()` require, and raises `DescriptorError` when
   it does not match the descriptor, is not 8 characters long or follows a
