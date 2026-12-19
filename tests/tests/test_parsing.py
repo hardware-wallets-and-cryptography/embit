@@ -1,11 +1,12 @@
 """Defensive checks for complete fields and nested transaction framing."""
 
-from binascii import a2b_base64
+import sys
+from binascii import a2b_base64, hexlify, unhexlify
 from hashlib import sha256
 from io import BytesIO, StringIO
 from unittest import TestCase
 
-from embit import compact
+from embit import base58, bech32, bip39, compact
 from embit.base import EmbitError
 from embit.psbt import CompressMode, InputScope, PSBT, PSBTError
 from embit.psbtview import GlobalTransactionView, PSBTView
@@ -17,6 +18,15 @@ from embit.transaction import (
     TransactionOutput,
 )
 from .test_psbtview import PSBTS
+MICROPYTHON = sys.implementation.name == "micropython"
+try:
+    from time import perf_counter as clock
+except ImportError:  # MicroPython
+
+    def clock():
+        from time import ticks_ms
+
+        return ticks_ms() / 1000
 
 
 class SequentialStream:
@@ -174,6 +184,31 @@ class ParsingTest(TestCase):
         with self.assertRaises(ValueError):
             Script.read_from(stream)
         self.assertEqual(stream.max_read, compact.MAX_SIZE)
+
+    def test_megabyte_strings_are_bounded(self):
+        length = 50000 if MICROPYTHON else 1000000
+        for parse, prefix, filler, suffix in (
+            (base58.decode, "", "z", ""),
+            (base58.decode_check, "", "2", ""),
+            (address_to_scriptpubkey, "bc1", "q", ""),
+            (address_to_scriptpubkey, "1", "z", ""),
+            (lambda s: bech32.decode("bc", s), "bc1", "q", ""),
+            (bip39.mnemonic_to_bytes, "", "abandon ", ""),
+        ):
+            # one string at a time, as MicroPython's heap can't hold them all
+            s = prefix + filler * (length // len(filler)) + suffix
+            start = clock()
+            try:
+                parse(s)
+            except (EmbitError, ValueError):
+                pass
+            self.assertTrue(clock() - start < 1)
+        # the limit is far above the longest standard object, an xpub
+        s = "z" * base58.MAX_DECODE_LENGTH
+        self.assertEqual(base58.encode(base58.decode(s)), s)
+        with self.assertRaises(ValueError):
+            base58.decode(s + "z")
+
     def test_witness(self):
         for items in ([], [b""], [b"", b"abc", b""]):
             raw = Witness(items).serialize()
@@ -189,6 +224,26 @@ class ParsingTest(TestCase):
         for reader in (Transaction.read_from, lambda s: Transaction.read_vout(s, 0)):
             with self.assertRaises(ValueError):
                 reader(BytesIO(raw[:-5]))
+        self.assertEqual(Transaction.read_vout(BytesIO(raw), 0)[1], tx.hash())
+
+    def test_witness_flag_needs_a_witness(self):
+        # Bitcoin Core rejects a witness serialization in which
+        # every witness is empty: "Superfluous witness record". It parsed, and
+        # serialized as other bytes, without the marker or flag.
+        tx = self.transaction()
+        tx.vin.append(TransactionInput(bytes(range(32)), 2))
+        legacy = tx.serialize()
+        segwit = legacy[:4] + b"\x00\x01" + legacy[4:-4] + b"\x00\x00" + legacy[-4:]
+        no_inputs = legacy[:4] + b"\x00\x01\x00\x00" + legacy[-4:]
+        for raw in (segwit, no_inputs):
+            with self.assertRaises(TransactionError):
+                Transaction.parse(raw)
+        with self.assertRaises(TransactionError):
+            Transaction.read_vout(BytesIO(segwit), 0)
+        # one witness stack, even of an empty item, is enough
+        tx.vin[1].witness = Witness([b""])
+        raw = tx.serialize()
+        self.assertEqual(Transaction.parse(raw).serialize(), raw)
         self.assertEqual(Transaction.read_vout(BytesIO(raw), 0)[1], tx.hash())
 
     def test_existing_fixture(self):

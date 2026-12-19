@@ -12,8 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `compact.MAX_SIZE` (`0x02000000`, as in Bitcoin Core) and
   `compact.read_size()`, which reads a length or count and checks it against
   `MAX_SIZE`.
+- `base58.MAX_DECODE_LENGTH` (1000 characters).
 
 ### Changed
+
+- `base58.decode()` and everything decoding base58 (keys, WIF, addresses)
+  raise `ValueError` for strings longer than `base58.MAX_DECODE_LENGTH`
+  instead of decoding them in quadratic time: a 1 MB address took minutes.
 - `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
   of `RuntimeError` on truncated input, and reject integers that are not in
   their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's
@@ -43,6 +48,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `surjectionproof_verify()`, `surjectionproof_serialize()` and
   `surjectionproof_parse()`. The library loader no longer prefers a library
   that exports them.
+
+### Fixed
+- `Transaction.parse()`, `read_from()` and `read_vout()` accepted the witness
+  serialization (marker and flag) when every input's witness was empty or
+  there were no inputs, returning a transaction that serialized to other
+  bytes, without them. They raise `TransactionError` now ("Superfluous witness
+  record"), as Bitcoin Core does, also for the previous transactions in PSBTs.
 ## [0.8.2] - 2026-08-08
 
 ### Changed
