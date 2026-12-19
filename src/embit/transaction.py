@@ -58,11 +58,11 @@ def hash_script_pubkeys(script_pubkeys):
 
 
 class Transaction(EmbitBase):
-    def __init__(self, version=2, vin=[], vout=[], locktime=0):
+    def __init__(self, version=2, vin=None, vout=None, locktime=0):
         self.version = version
         self.locktime = locktime
-        self.vin = vin
-        self.vout = vout
+        self.vin = [] if vin is None else vin
+        self.vout = [] if vout is None else vout
         self.clear_cache()
 
     def clear_cache(self):

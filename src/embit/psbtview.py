@@ -1309,8 +1309,8 @@ class PSBTView:
         self,
         writable_stream,
         compress=None,
-        extra_input_streams=[],
-        extra_output_streams=[],
+        extra_input_streams=(),
+        extra_output_streams=(),
     ):
         """
         Writes PSBTView to stream.
