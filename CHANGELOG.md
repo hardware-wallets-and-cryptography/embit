@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `base58.decode()` and everything decoding base58 (keys, WIF, addresses)
   raise `ValueError` for strings longer than `base58.MAX_DECODE_LENGTH`
   instead of decoding them in quadratic time: a 1 MB address took minutes.
+- `HDKey.parse()`, `read_from()`, `from_base58()` and `from_string()` raise
+  `HDError` for an extended key shorter than 78 bytes. They used to raise
+  `IndexError`, or `ECError` when only part of the key was missing.
+- `HDKey.child()` and `derive()` raise `HDError` before deriving past depth
+  255, which raised `ValueError` from the depth byte after the child key was
+  computed, and for a negative index, which raised `OverflowError`.
 - `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
   of `RuntimeError` on truncated input, and reject integers that are not in
   their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's
@@ -70,6 +76,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   there were no inputs, returning a transaction that serialized to other
   bytes, without them. They raise `TransactionError` now ("Superfluous witness
   record"), as Bitcoin Core does, also for the previous transactions in PSBTs.
+- `bip32.detect_version()` raised `TypeError` for an empty path (`"m"` or
+  `[]`) unless a network was given, because it looked the version up in the
+  `network` argument instead of the detected network. It now returns the
+  default version of the main network, as for any other path it can't
+  classify.
 ## [0.8.2] - 2026-08-08
 
 ### Changed
