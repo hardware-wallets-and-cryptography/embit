@@ -1,6 +1,7 @@
 from binascii import hexlify
-from unittest import TestCase, skipUnless
+from unittest import TestCase
 from embit.util import py_secp256k1
+from .backend import skip_unless_backend
 
 try:
     from embit.util import ctypes_secp256k1
@@ -47,7 +48,7 @@ _SCHNORR_AVAILABLE = all(
 )
 
 
-@skipUnless(
+@skip_unless_backend(
     _CTYPES_AVAILABLE,
     "libsecp256k1 ctypes backend unavailable; pure-Python fallback in use",
 )
@@ -113,7 +114,7 @@ class BindingsTest(TestCase):
             ctypes_secp256k1.ec_pubkey_add(pub1, b"9" * 32),
         )
 
-    @skipUnless(
+    @skip_unless_backend(
         _SCHNORR_AVAILABLE,
         "ctypes backend missing schnorr symbols; skipping parity checks",
     )
@@ -153,7 +154,7 @@ class BindingsTest(TestCase):
                 py_secp256k1.keypair_create(secret),
             )
 
-    @skipUnless(
+    @skip_unless_backend(
         _RECOVERY_AVAILABLE,
         "ctypes backend missing recovery symbols; skipping parity checks",
     )
