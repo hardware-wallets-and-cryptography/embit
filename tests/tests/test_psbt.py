@@ -573,6 +573,58 @@ class PSBTTest(TestCase):
         self.assertEqual(len(honest.inputs[0].partial_sigs), 1)
         self.assertFalse(honest.inputs[1].partial_sigs)
 
+    def test_missing_utxo_errors(self):
+        """An input without UTXO data has no signing script and no UTXO."""
+        _, honest, _ = _fee_attack_fixture()
+        psbt = PSBT(honest.tx)
+        with self.assertRaises(PSBTError) as error:
+            psbt.inputs[0].signing_script
+        self.assertEqual(str(error.exception), "Missing input UTXO")
+        with self.assertRaises(PSBTError) as error:
+            psbt.utxo(1)
+        self.assertEqual(str(error.exception), "Missing previous utxo on input 1")
+
+    def test_sign_with_descriptor_keys(self):
+        """A public descriptor key signs nothing; a WIF key signs its own
+        input; an extended key with an origin signs the inputs whose
+        derivations start with that origin."""
+        root, honest, _ = _fee_attack_fixture()
+        child = root.derive([0])
+        origin = "[%s/0]" % hexlify(root.my_fingerprint).decode()
+        for key, signed in (
+            (Key.from_string(root.to_public().to_base58()), 0),
+            (Key.from_string(child.key.wif()), 1),
+            (Key.from_string(origin + child.to_base58()), 1),
+        ):
+            psbt = PSBT.parse(honest.serialize())
+            self.assertEqual(psbt.sign_with(key), signed)
+            self.assertFalse(psbt.inputs[1].partial_sigs)
+            if signed:
+                pub = child.get_public_key()
+                sig = psbt.inputs[0].partial_sigs[pub]
+                self.assertTrue(
+                    pub.verify(ec.Signature.parse(sig[:-1]), psbt.sighash(0))
+                )
+
+    def test_default_sighash_signs_segwit_with_all(self):
+        """SIGHASH_DEFAULT is Taproot's (BIP341); a SegWit v0 input that asks
+        for it is signed with SIGHASH_ALL."""
+        root, honest, _ = _fee_attack_fixture()
+        honest.inputs[0].sighash_type = SIGHASH.DEFAULT
+        self.assertEqual(honest.sign_with(root), 2)
+        pub = root.derive([0]).get_public_key()
+        sig = honest.inputs[0].partial_sigs[pub]
+        self.assertEqual(sig[-1], SIGHASH.ALL)
+        self.assertTrue(pub.verify(ec.Signature.parse(sig[:-1]), honest.sighash(0)))
+
+    def test_hex_string_round_trip(self):
+        """to_string("hex") gives the serialization in hex, which
+        from_string() reads back."""
+        _, honest, _ = _fee_attack_fixture()
+        text = honest.to_string("hex")
+        self.assertEqual(text, hexlify(honest.serialize()).decode())
+        self.assertEqual(PSBT.from_string(text).serialize(), honest.serialize())
+
     def test_every_vector_is_read(self):
         self.assertEqual(len(bip174("invalid")), 20)
         self.assertEqual(len(bip174("valid")), 10)
