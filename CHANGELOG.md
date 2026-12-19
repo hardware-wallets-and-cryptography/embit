@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] – 2026-12-00
+
+### Removed
+
+- Liquid support: embit is Bitcoin-only. The `embit.liquid` package and all
+  its modules (`addresses`, `blech32`, `blip32`, `descriptor`, `finalizer`,
+  `networks`, `pset`, `psetview`, `slip77`, `transaction`) are gone, and with
+  them PSET, confidential transactions, blinded descriptors and Liquid
+  addresses. Code that imports from `embit.liquid` fails with `ImportError`;
+  for example, import `ser_string` from `embit.psbt` instead of
+  `embit.liquid.psetview`.
+- The secp256k1-zkp bindings of the ctypes backend: `generator_parse()`,
+  `generator_generate()`, `generator_generate_blinded()`,
+  `generator_serialize()`, `pedersen_commitment_parse()`,
+  `pedersen_commitment_serialize()`, `pedersen_commit()`,
+  `pedersen_blind_generator_blind_sum()`, `pedersen_verify_tally()`,
+  `rangeproof_rewind()`, `rangeproof_verify()`, `rangeproof_sign()`,
+  `surjectionproof_initialize()`, `surjectionproof_generate()`,
+  `surjectionproof_verify()`, `surjectionproof_serialize()` and
+  `surjectionproof_parse()`. The library loader no longer prefers a library
+  that exports them.
 ## [0.8.2] - 2026-08-08
 
 ### Changed
@@ -79,8 +100,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CPython users now need Python 3.10 or newer.
 - Users who need the ctypes backend must provide a compatible system
   `libsecp256k1`; otherwise `embit` falls back to pure Python where possible.
-- Liquid and ZKP operations still require a secp256k1 library exposing the
-  required ZKP symbols.
 - Applications that accepted BIP39 phrases with extra whitespace or newline
   separators should normalize input before passing it to `embit`.
 - Some invalid inputs now raise `ValueError` or `embit`-specific errors instead

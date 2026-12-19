@@ -49,7 +49,7 @@ P2WSH_MINISCRIPTS = [
         TPUBS[4],
         TPUBS[5],
     ),
-    # Liquid-like federated pegin with emergency recovery keys
+    # federated multisig with emergency recovery keys
     "or_i(and_b(pk(%s),a:and_b(pk(%s),a:and_b(pk(%s),a:and_b(pk(%s),s:pk(%s))))),and_v(v:thresh(2,pkh(%s/*),a:pkh(%s),a:pkh(%s)),older(4209713)))"
     % (
         PUBKEYS[0],
