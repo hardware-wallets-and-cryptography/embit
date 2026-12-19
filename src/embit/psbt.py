@@ -113,7 +113,8 @@ def _validate_global_fields(version, has_tx, fields):
 
 
 def ser_string(stream, s: bytes) -> int:
-    return stream.write(compact.to_bytes(len(s))) + stream.write(s)
+    res = stream.write(compact.to_bytes(len(s))) + stream.write(s)  # type: int
+    return res
 
 
 def read_string(stream) -> bytes:
@@ -190,12 +191,12 @@ def _read_tap_derivation(value: bytes):
 
 
 class DerivationPath(EmbitBase):
-    def __init__(self, fingerprint: bytes, derivation: list):
+    def __init__(self, fingerprint: bytes, derivation: list[int]):
         self.fingerprint = fingerprint
         self.derivation = derivation
 
     def write_to(self, stream) -> int:
-        r = stream.write(self.fingerprint)
+        r = stream.write(self.fingerprint)  # type: int
         for idx in self.derivation:
             r += stream.write(idx.to_bytes(4, "little"))
         return r
@@ -218,7 +219,7 @@ class DerivationPath(EmbitBase):
 
 
 class PSBTScope(EmbitBase):
-    V2_FIELDS = ()
+    V2_FIELDS = ()  # type: tuple[bytes, ...]
 
     def __init__(self, unknown: dict[bytes, bytes] | None = None):
         self.unknown = {} if unknown is None else unknown
@@ -289,19 +290,15 @@ class InputScope(PSBTScope):
         compress=CompressMode.KEEP_ALL,
     ):
         self.compress = compress
-        self.txid = None
-        self.vout = None
-        self.sequence = None
+        self.txid = None  # type: bytes | None
+        self.vout = None  # type: int | None
+        self.sequence = None  # type: int | None
         # outpoint keys parsed so far; a vin argument doesn't count
         self._outpoint_keys = set()  # type: set[bytes]
         if vin is not None:
             self.txid = vin.txid
             self.vout = vin.vout
             self.sequence = vin.sequence
-        self.non_witness_utxo = None
-        self.witness_utxo = None
-        self._utxo = None
-        self._txhash = None
         self.unknown = {} if unknown is None else unknown
         self.non_witness_utxo = None  # type: Transaction | None
         self.witness_utxo = None  # type: TransactionOutput | None
@@ -309,22 +306,30 @@ class InputScope(PSBTScope):
         self._txhash = None  # type: bytes | None
         self._utxo_commitment = b""
         self._verified = False
-        self.partial_sigs = OrderedDict()
-        self.sighash_type = None
-        self.redeem_script = None
-        self.witness_script = None
-        self.bip32_derivations = OrderedDict()
+        self.partial_sigs = OrderedDict()  # type: OrderedDict[ec.PublicKey, bytes]
+        self.sighash_type = None  # type: int | None
+        self.redeem_script = None  # type: Script | None
+        self.witness_script = None  # type: Script | None
+        self.bip32_derivations = (
+            OrderedDict()
+        )  # type: OrderedDict[ec.PublicKey, DerivationPath]
 
         # tuples of ([leaf_hashes], DerivationPath)
-        self.taproot_bip32_derivations = OrderedDict()
-        self.taproot_internal_key = None
-        self.taproot_merkle_root = None
-        self.taproot_key_sig = None
-        self.taproot_sigs = OrderedDict()
-        self.taproot_scripts = OrderedDict()
+        self.taproot_bip32_derivations = (
+            OrderedDict()
+        )  # type: OrderedDict[ec.PublicKey, tuple[list[bytes], DerivationPath]]
+        self.taproot_internal_key = None  # type: ec.PublicKey | None
+        self.taproot_merkle_root = None  # type: bytes | None
+        self.taproot_key_sig = None  # type: bytes | None
+        # signatures by (key, leaf hash), and scripts with their leaf version
+        # by control block
+        self.taproot_sigs = (
+            OrderedDict()
+        )  # type: OrderedDict[tuple[ec.PublicKey, bytes], bytes]
+        self.taproot_scripts = OrderedDict()  # type: OrderedDict[bytes, bytes]
 
-        self.final_scriptsig = None
-        self.final_scriptwitness = None
+        self.final_scriptsig = None  # type: Script | None
+        self.final_scriptwitness = None  # type: Witness | None
         self.parse_unknowns()
 
     def clear_metadata(self, compress=CompressMode.CLEAR_ALL):
@@ -450,12 +455,14 @@ class InputScope(PSBTScope):
         https://blog.trezor.io/details-of-firmware-updates-for-trezor-one-version-1-9-1-and-trezor-model-t-version-2-3-1-1eba8f60f2dd
         For legacy txs we need to verify it to calculate fee.
         """
-        if self.non_witness_utxo or self._txhash:
-            txid = (
-                bytes(reversed(self._txhash))
-                if self._txhash
-                else self.non_witness_utxo.txid()
-            )
+        self._verified = False
+        if self._txhash:
+            txid = bytes(reversed(self._txhash))
+        elif self.non_witness_utxo:
+            txid = self.non_witness_utxo.txid()
+        else:
+            txid = None
+        if txid is not None:
             if self.txid == txid:
                 if self.vout is None or self.vout < 0 or self.vout > 0xFFFFFFFF:
                     raise PSBTError("Invalid previous output index")
@@ -774,18 +781,13 @@ class OutputScope(PSBTScope):
         compress=CompressMode.KEEP_ALL,
     ):
         self.compress = compress
-        self.value = None
-        self.script_pubkey = None
+        self.value = None  # type: int | None
+        self.script_pubkey = None  # type: Script | None
         # amount and script keys parsed so far; a vout argument doesn't count
         self._v2_keys = set()  # type: set[bytes]
         if vout is not None:
             self.value = vout.value
             self.script_pubkey = vout.script_pubkey
-        self.redeem_script = None
-        self.witness_script = None
-        self.bip32_derivations = OrderedDict()
-        self.taproot_bip32_derivations = OrderedDict()
-        self.taproot_internal_key = None
         self.unknown = {} if unknown is None else unknown
         self.redeem_script = None  # type: Script | None
         self.witness_script = None  # type: Script | None
@@ -1030,7 +1032,7 @@ class PSBT(EmbitBase):
 
     def write_to(self, stream) -> int:
         # magic bytes
-        r = stream.write(self.MAGIC)
+        r = stream.write(self.MAGIC)  # type: int
         if self.version != 2:
             # unsigned tx flag
             r += stream.write(b"\x01\x00")

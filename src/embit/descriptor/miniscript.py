@@ -1,4 +1,4 @@
-from ..misc import read_until
+from ..misc import TYPE_CHECKING, read_until
 from .errors import MiniscriptError
 from .base import DescriptorBase
 from .arguments import Key, KeyHash, Number, Raw32, Raw20
@@ -41,6 +41,12 @@ class Miniscript(DescriptorBase):
     # class (or the classes of the first and the other arguments), type and
     # properties. Declared for mypy only, so that a fragment missing one still
     # fails instead of inheriting a default.
+    if TYPE_CHECKING:
+        NAME = ""  # type: str
+        NARGS = None  # type: int | None
+        ARGCLS = object  # type: type | tuple[type, type]
+        TYPE = ""  # type: str
+        PROPS = ""  # type: str
     # most keys a multi()-style fragment accepts, None for no limit
     MAX_KEYS = None  # type: int | None
     # bytes of opcodes a fragment adds to its arguments when compiled, and
@@ -54,6 +60,10 @@ class Miniscript(DescriptorBase):
 
     def compile(self):
         return self.inner_compile()
+
+    def inner_compile(self) -> bytes:
+        """The compiled script, implemented by every fragment"""
+        raise NotImplementedError
 
     def verify(self):
         for arg in self.args:
@@ -126,7 +136,7 @@ class Miniscript(DescriptorBase):
             )
         # handle boolean literals: 0 or 1
         if op in ("0", "1"):
-            miniscript = JustOne() if op == "1" else JustZero()
+            miniscript = JustOne() if op == "1" else JustZero()  # type: Miniscript
             size.add(miniscript.OPS_SIZE)
             return wrapped(miniscript)
         if char != b"(":
@@ -306,7 +316,8 @@ class After(Older):
 class Sha256(OneArg):
     # SIZE <32> EQUALVERIFY SHA256 <h> EQUAL
     NAME = "sha256"
-    ARGCLS = Raw32
+    # Ripemd160 and Hash160 take Raw20
+    ARGCLS = Raw32  # type: type
     TYPE = "B"
     PROPS = "ondu"
     OPS_SIZE = 6
