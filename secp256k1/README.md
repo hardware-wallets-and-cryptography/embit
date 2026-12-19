@@ -24,6 +24,8 @@ make
 
 Install the resulting library into a standard system library location so the dynamic loader can find it (for example `/usr/local/lib` on Unix-like systems), then refresh your linker environment as needed for your platform.
 
+To use the built library from `secp256k1/build/` without installing it, see [Point embit at a library built in the tree](../README.md#point-embit-at-a-library-built-in-the-tree).
+
 Note: runtime lookup prefers local `secp256k1/secp256k1-zkp/.libs` and system library paths.
 `src/embit/util/prebuilt` is still checked last for compatibility with older local setups, but binaries are not shipped by this project.
 

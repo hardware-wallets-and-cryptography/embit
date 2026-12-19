@@ -177,6 +177,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   DER signature followed by a defined sighash type, as Bitcoin Core requires.
   Any value was accepted. Signatures with a high S value still parse, as in
   Core.
+- `embit.descriptor.base` and `embit.util.key` no longer import modules they
+  don't use, so `BytesIO` (`embit.descriptor.base`) and `random`
+  (`embit.util.key`) can't be imported from them any more.
 - `InputScope.utxo`, `script_pubkey` and `is_taproot`, `PSBT.utxo()`, and
   `PSBT.fee()` and `PSBT.sign_with()` with `verify_utxos=False` raise
   `PSBTError` for an input whose output index is past the outputs of its
