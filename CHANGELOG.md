@@ -50,6 +50,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that exports them.
 
 ### Fixed
+
+- Legacy `SIGHASH_SINGLE` sighashes (`Transaction.sighash_legacy()`,
+  `PSBTView.sighash_legacy()`, and signing with `PSBT` and `PSBTView`) for any
+  input but the first blanked the earlier outputs with the value `0xffffffff`
+  where Bitcoin Core uses -1, so their signatures were invalid. The P2PKH, P2PK
+  and P2WPKH signatures in Bitcoin Core's `tx_valid.json` verify now.
+- Taproot sighashes with `SIGHASH_SINGLE` or `ANYONECANPAY`
+  (`Transaction.sighash_taproot()`, `PSBTView.sighash_taproot()`, and signing
+  with `PSBT` and `PSBTView`) didn't follow BIP341, so their signatures were
+  invalid. An ANYONECANPAY input hashed its whole serialization, with scriptSig
+  and sequence, where BIP341 hashes only the outpoint, and `SIGHASH_SINGLE`
+  hashed its output where BIP341 hashes the output's SHA256. The BIP341 test
+  vectors pass now. `Transaction.sighash_taproot()` also raises
+  `TransactionError` instead of `IndexError` for `SIGHASH_SINGLE` without an
+  output at the input's index.
 - `Transaction.parse()`, `read_from()` and `read_vout()` accepted the witness
   serialization (marker and flag) when every input's witness was empty or
   there were no inputs, returning a transaction that serialized to other
