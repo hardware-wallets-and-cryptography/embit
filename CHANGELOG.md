@@ -53,6 +53,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   BIP350 list as invalid, returned a script.
 - `ec.Signature.parse()` and `read_from()` raise `ECError` for input shorter
   than two bytes, which raised `IndexError`.
+- On the pure-Python backend, `ec.PublicKey.parse()`, `read_from()` and
+  `from_xonly()`, and everything parsing public keys, raise `ECError` for a
+  key whose x or y coordinate is not below the field size p, as libsecp256k1
+  does and BIP340 requires. The coordinate was reduced mod p, so such a key
+  parsed as a different one: BIP340's key that "exceeds the field size"
+  parsed as the key with x = 1.
 - `HDKey.child()` and `derive()` raise `HDError` before deriving past depth
   255, which raised `ValueError` from the depth byte after the child key was
   computed, and for a negative index, which raised `OverflowError`.
@@ -177,6 +183,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `non_witness_utxo`, which Bitcoin Core checks before using it. They raised
   `IndexError`; the checked `fee()` and `sign_with()` already raised
   `PSBTError` from `verify()`.
+- On the pure-Python backend, `ecdsa_signature_parse_der()` raises
+  `ValueError` and `embit.util.key.ECPubKey.verify_ecdsa()` returns False for a
+  DER signature of 0 or 1 bytes; both raised `IndexError`.
+- On the pure-Python backend, `ecdsa_signature_parse_compact()`, and so
+  `ecdsa_recoverable_signature_parse_compact()`, raise `ValueError` for an R or
+  S of n or more, as libsecp256k1 does; they returned a signature that no key
+  verifies.
 
 ### Removed
 
@@ -268,6 +281,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `network` argument instead of the detected network. It now returns the
   default version of the main network, as for any other path it can't
   classify.
+- On the pure-Python backend, an ECDSA signature whose S is (n - 1) / 2, the
+  largest S that BIP146 and libsecp256k1 count as low, was treated as high:
+  `ec.Signature.parse()` raised `ValueError` for it, `PublicKey.verify()`
+  returned False for a valid one, and `ecdsa_signature_normalize()` turned it
+  into a high S. Only an S above (n - 1) / 2 counts as high now.
+- On the pure-Python backend, `ec_privkey_add()` and `ec_pubkey_add()` reduced
+  a tweak of n or more mod n, `ec_privkey_add()` accepted an invalid secret
+  and returned the secret 0, and `ec_pubkey_add()` returned None for the point
+  at infinity, where libsecp256k1 refuses them. BIP32 child derivation, which
+  adds with them, could return keys BIP32 calls invalid instead of raising, as
+  it does on libsecp256k1. They raise `ValueError` now.
+- On the pure-Python backend, `ecdsa_sign()` signed with extra data of any
+  length, where libsecp256k1's RFC6979 nonce function takes 32 bytes and the
+  ctypes and MicroPython backends raise `ValueError`. It raises `ValueError` for
+  extra data that isn't `None` or 32 bytes now.
 - `ec.PrivateKey.from_wif()` (and `from_base58()`, descriptors with WIF keys)
   raises `ECError` for a WIF whose version byte belongs to no network in
   `embit.networks.NETWORKS`, as Bitcoin Core's `DecodeSecret()` refuses any

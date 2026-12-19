@@ -82,14 +82,19 @@ def ec_pubkey_serialize(pubkey, flag=EC_COMPRESSED, context=None):
 def ecdsa_signature_parse_compact(compact_sig, context=None):
     if len(compact_sig) != 64:
         raise ValueError("Compact signature should be 64 bytes long")
+    # libsecp256k1 takes R and S in [0, n), 0 included
+    r = int.from_bytes(compact_sig[:32], "big")
+    s = int.from_bytes(compact_sig[32:], "big")
+    if r >= _key.SECP256K1_ORDER or s >= _key.SECP256K1_ORDER:
+        raise ValueError("Failed parsing compact signature")
     sig = _reverse64(compact_sig)
     return sig
 
 
 def ecdsa_signature_parse_der(der, context=None):
-    if der[1] + 2 != len(der):
-        raise ValueError("Failed parsing compact signature")
     if len(der) < 4:
+        raise ValueError("Failed parsing compact signature")
+    if der[1] + 2 != len(der):
         raise ValueError("Failed parsing compact signature")
     if der[0] != 0x30:
         raise ValueError("Failed parsing compact signature")
@@ -121,7 +126,7 @@ def ecdsa_signature_parse_der(der, context=None):
     # Verify that r and s are within the group order
     if r < 1 or s < 1 or r >= _key.SECP256K1_ORDER or s >= _key.SECP256K1_ORDER:
         raise ValueError("Failed parsing compact signature")
-    if s >= _key.SECP256K1_ORDER_HALF:
+    if s > _key.SECP256K1_ORDER_HALF:
         raise ValueError("Failed parsing compact signature")
 
     return r.to_bytes(32, "little") + s.to_bytes(32, "little")
@@ -154,7 +159,7 @@ def ecdsa_signature_normalize(sig, context=None):
         raise ValueError("Signature should be 64 bytes long")
     r = int.from_bytes(sig[:32], "little")
     s = int.from_bytes(sig[32:], "little")
-    if s >= _key.SECP256K1_ORDER_HALF:
+    if s > _key.SECP256K1_ORDER_HALF:
         s = _key.SECP256K1_ORDER - s
     return r.to_bytes(32, "little") + s.to_bytes(32, "little")
 
@@ -175,6 +180,9 @@ def ecdsa_sign(msg, secret, nonce_function=None, extra_data=None, context=None):
         raise ValueError("Message should be 32 bytes long")
     if len(secret) != 32:
         raise ValueError("Secret key should be 32 bytes long")
+    # RFC6979 extra entropy, 32 bytes as in libsecp256k1
+    if extra_data is not None and len(extra_data) != 32:
+        raise ValueError("Extra data should be 32 bytes long")
     pk = _key.ECKey()
     pk.set(secret, False)
     sig = pk.sign_ecdsa(msg, nonce_function, extra_data)
@@ -223,6 +231,9 @@ def ec_privkey_add(secret, tweak, context=None):
     s = int.from_bytes(secret, "big")
     t = int.from_bytes(tweak, "big")
     r = (s + t) % _key.SECP256K1_ORDER
+    # as libsecp256k1: a valid secret, a tweak below n and a non-zero result
+    if not 0 < s < _key.SECP256K1_ORDER or t >= _key.SECP256K1_ORDER or r == 0:
+        raise ValueError("Failed to tweak the secret")
     return r.to_bytes(32, "big")
 
 
@@ -234,11 +245,13 @@ def ec_pubkey_add(pub, tweak, context=None):
     pubkey = _pubkey_parse(pub)
     pubkey.compressed = True
     t = int.from_bytes(tweak, "big")
+    if t >= _key.SECP256K1_ORDER:
+        raise ValueError("Failed to tweak the public key")
     Q = _key.SECP256K1.affine(
         _key.SECP256K1.mul([(_key.SECP256K1_G, t), (pubkey.p, 1)])
     )
     if Q is None:
-        return None
+        raise ValueError("Failed to tweak the public key")
     return Q[0].to_bytes(32, "little") + Q[1].to_bytes(32, "little")
 
 

@@ -267,19 +267,25 @@ class ECPubKey:
 
     def set(self, data):
         """Construct a public key from a serialization in compressed or uncompressed format"""
+        # coordinates are field elements: reducing them mod p would parse
+        # another key, so x and y must be below p, as in libsecp256k1
         if len(data) == 65 and data[0] == 0x04:
             p = (
                 int.from_bytes(data[1:33], "big"),
                 int.from_bytes(data[33:65], "big"),
                 1,
             )
-            self.valid = SECP256K1.on_curve(p)
+            self.valid = (
+                p[0] < SECP256K1_FIELD_SIZE
+                and p[1] < SECP256K1_FIELD_SIZE
+                and SECP256K1.on_curve(p)
+            )
             if self.valid:
                 self.p = p
                 self.compressed = False
         elif len(data) == 33 and (data[0] == 0x02 or data[0] == 0x03):
             x = int.from_bytes(data[1:33], "big")
-            if SECP256K1.is_x_coord(x):
+            if x < SECP256K1_FIELD_SIZE and SECP256K1.is_x_coord(x):
                 p = SECP256K1.lift_x(x)
                 # Make the Y coordinate odd if required (lift_x always produces
                 # a point with an even Y coordinate).
@@ -322,9 +328,9 @@ class ECPubKey:
 
         # Extract r and s from the DER formatted signature. Return false for
         # any DER encoding errors.
-        if sig[1] + 2 != len(sig):
-            return False
         if len(sig) < 4:
+            return False
+        if sig[1] + 2 != len(sig):
             return False
         if sig[0] != 0x30:
             return False
@@ -356,7 +362,7 @@ class ECPubKey:
         # Verify that r and s are within the group order
         if r < 1 or s < 1 or r >= SECP256K1_ORDER or s >= SECP256K1_ORDER:
             return False
-        if low_s and s >= SECP256K1_ORDER_HALF:
+        if low_s and s > SECP256K1_ORDER_HALF:
             return False
         z = int.from_bytes(msg, "big")
 

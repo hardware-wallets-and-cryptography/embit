@@ -26,6 +26,8 @@ from embit.script import Witness, p2wpkh
 from embit.transaction import Transaction, TransactionInput, TransactionOutput
 from embit.script import address_to_scriptpubkey
 from embit.slip39 import Share, ShareSet, rs1024_create_checksum
+from embit.util import secp256k1
+from embit.util.key import ECPubKey
 from embit.wordlists.slip39 import SLIP39_WORDS
 
 from .test_taproot import TAPTREE_KEYS, TAPTREE_PSBT
@@ -98,6 +100,103 @@ class RegressionTest(TestCase):
         for n in (0, 1):
             with self.assertRaises(ec.ECError):
                 ec.Signature.parse(sig[:n])
+
+    def test_pubkey_coordinates_are_below_the_field_size(self):
+        """A coordinate of p or more is no field element, and libsecp256k1
+        refuses it. The pure-Python backend reduced it mod p, so BIP340's
+        key "exceeds the field size" parsed as a different key."""
+        p = 2**256 - 2**32 - 977
+        # (1, y) and (x, 1) are on the curve: y^2 = 1 + 7 and x^3 = 1 - 7. The
+        # roots are pow(8, (p + 1) // 4, p) and pow(p - 6, (p + 2) // 9, p),
+        # which MicroPython 1.12 doesn't compute correctly.
+        y = 0x4218F20AE6C646B363DB68605822FB14264CA8D2587FDD6FBC750D587E76A7EE
+        x = 0x1FE1E5EF3FCEB5C135AB7741333CE5A6E80D68167653F6B2B24BCBCFAAAFF507
+        self.assertEqual(y * y % p, 8)
+        self.assertEqual((x * x * x + 7) % p, 1)
+        one, over = (1).to_bytes(32, "big"), (1 + p).to_bytes(32, "big")
+        y, x = y.to_bytes(32, "big"), x.to_bytes(32, "big")
+        for sec in (b"\x04" + one + y, b"\x04" + x + one, b"\x02" + one):
+            self.assertEqual(ec.PublicKey.parse(sec).sec(), sec)
+        for sec in (b"\x04" + over + y, b"\x04" + x + over, b"\x02" + over):
+            with self.assertRaises(ec.ECError):
+                ec.PublicKey.parse(sec)
+        with self.assertRaises(ec.ECError):
+            ec.PublicKey.from_xonly(over)
+
+    def test_largest_low_s_is_valid(self):
+        """BIP146 and libsecp256k1 take an S of up to (n - 1) / 2, inclusive, as
+        low. The pure-Python backend compared with >=: it refused that S when
+        parsing and verifying, and normalizing negated it into a high S."""
+        n = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+        msg = bytes(range(32))
+        z = int.from_bytes(msg, "big")
+        k = 3
+        nonce = ec.PrivateKey(k.to_bytes(32, "big")).get_public_key()
+        r = int.from_bytes(nonce.xonly(), "big") % n
+        for s, low in (((n - 1) // 2, True), ((n + 1) // 2, False)):
+            # the key whose signature of msg with nonce k has this S
+            d = (s * k - z) * pow(r, n - 2, n) % n
+            pub = ec.PrivateKey(d.to_bytes(32, "big")).get_public_key()
+            # r = x(3G) has its top bit set, so DER puts a zero byte before it
+            r_der = b"\x02\x21\x00" + r.to_bytes(32, "big")
+            der = b"\x30\x45" + r_der + b"\x02\x20" + s.to_bytes(32, "big")
+            try:
+                sig = ec.Signature.parse(der)
+            except ValueError:
+                # high S: the pure-Python backend refuses it when parsing
+                self.assertFalse(low)
+                continue
+            self.assertEqual(pub.verify(sig, msg), low)
+            if low:
+                self.assertEqual(sig.serialize(), der)
+                normalized = secp256k1.ecdsa_signature_normalize(sig._sig)
+                self.assertEqual(normalized, sig._sig)
+
+    def test_key_tweaks_are_checked(self):
+        """libsecp256k1 refuses a tweak of n or more, an invalid secret and a
+        zero or infinite result, the keys BIP32 calls invalid. The pure-Python
+        backend reduced the tweak mod n, returned the secret 0 and returned None
+        for the point at infinity."""
+        n = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+        five = (5).to_bytes(32, "big")
+        pub = secp256k1.ec_pubkey_create(five)
+        ten = (10).to_bytes(32, "big")
+        self.assertEqual(secp256k1.ec_privkey_add(five, five), ten)
+        self.assertEqual(
+            secp256k1.ec_pubkey_add(pub, five), secp256k1.ec_pubkey_create(ten)
+        )
+        for tweak in (n, n + 1, 2**256 - 1, n - 5):
+            tweak = tweak.to_bytes(32, "big")
+            with self.assertRaises(ValueError):
+                secp256k1.ec_privkey_add(five, tweak)
+            with self.assertRaises(ValueError):
+                secp256k1.ec_pubkey_add(pub, tweak)
+        for secret in (0, n, 2**256 - 1):
+            with self.assertRaises(ValueError):
+                secp256k1.ec_privkey_add(secret.to_bytes(32, "big"), five)
+
+    def test_short_der_signatures(self):
+        """The pure-Python backend read a DER signature's length byte before it
+        checked that the signature had one: 0 and 1 bytes raised IndexError."""
+        point = ECPubKey()
+        point.set(ec.PrivateKey((5).to_bytes(32, "big")).get_public_key().sec())
+        for der in (b"", b"\x30", b"\x30\x00", b"\x30\x01\x02"):
+            with self.assertRaises(ValueError):
+                secp256k1.ecdsa_signature_parse_der(der)
+            self.assertFalse(point.verify_ecdsa(der, bytes(32)))
+
+    def test_compact_signature_range(self):
+        """libsecp256k1 refuses a compact signature whose R or S is n or more,
+        and takes 0. The pure-Python backend took any 64 bytes."""
+        n = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+        for r, s in ((n, 1), (1, n), (2**256 - 1, 1), (1, 2**256 - 1)):
+            compact = r.to_bytes(32, "big") + s.to_bytes(32, "big")
+            with self.assertRaises(ValueError):
+                secp256k1.ecdsa_signature_parse_compact(compact)
+        for r, s in ((n - 1, n - 1), (0, 0)):
+            compact = r.to_bytes(32, "big") + s.to_bytes(32, "big")
+            sig = secp256k1.ecdsa_signature_parse_compact(compact)
+            self.assertEqual(secp256k1.ecdsa_signature_serialize_compact(sig), compact)
 
     def test_base58_address_prefix_and_length(self):
         """D8: unknown prefixes returned None, any payload length went into
@@ -671,3 +770,15 @@ class RegressionTest(TestCase):
                 Descriptor.from_string("tr(%s,%s)" % (x[0], leaf))
         # multi() is n, so j:multi() stays valid in wsh()
         Descriptor.from_string("wsh(j:multi(1,%s,%s))" % (c[1], c[2]))
+
+    def test_ecdsa_extra_data_is_32_bytes(self):
+        """libsecp256k1's RFC6979 nonce function reads 32 bytes of extra
+        entropy, and the ctypes and MicroPython backends refuse any other
+        length. The pure-Python ecdsa_sign() signed with any length."""
+        secret, msg = b"\x11" * 32, b"\x22" * 32
+        pub = secp256k1.ec_pubkey_create(secret)
+        sig = secp256k1.ecdsa_sign(msg, secret, None, b"\x33" * 32)
+        self.assertTrue(secp256k1.ecdsa_verify(sig, msg, pub))
+        for n in (0, 1, 31, 33):
+            with self.assertRaises(ValueError):
+                secp256k1.ecdsa_sign(msg, secret, None, b"\x33" * n)
