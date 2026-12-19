@@ -182,18 +182,6 @@ signature-mixing attack above. A caller bypassing the guard must provide its own
 authentication and approval policy. The option does not disable script
 commitment or derivation checks.
 
-Liquid `PSET.fee()`, `PSET.sign_with()`, `PSETView.sign_input()` and
-`PSETView.sign_with()` retain their existing unchecked defaults
-(`verify_utxos=False`). The direct `sign_input_with_tapkey()` helper is not
-overridden for Liquid: on `PSET` and `PSETView` it defaults to
-`verify_utxos=True` and applies the strict check, without the
-[Taproot-only exception](#taproot-only-transactions). On `PSET` every input
-needs `non_witness_utxo` and every output's commitments must verify, as in
-`PSET.verify()`; on `PSETView` every input needs `non_witness_utxo`. Pass
-`verify_utxos=False` to keep the old unchecked behavior. Liquid has explicit fee
-outputs and different commitment rules; the Bitcoin default-policy change is
-not a claim that Liquid signing has been audited or secured here.
-
 ### Taproot-only transactions
 
 A Taproot ([BIP341](https://github.com/bitcoin/bips/blob/master/bip-0341.mediawiki))
@@ -215,7 +203,6 @@ omits `non_witness_utxo` from such PSBTs.
   wallet's signatures pay a different fee, but it can make them invalid.
 - `PSBT.verify()` and `PSBTView.verify()` stay strict: they require every
   previous transaction.
-- Liquid does not use this exception.
 
 ## Executable evidence and regression controls
 

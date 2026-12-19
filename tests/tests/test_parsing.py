@@ -16,17 +16,6 @@ from embit.descriptor.miniscript import MAX_MINISCRIPT_DEPTH, Miniscript, _Scrip
 from embit.descriptor.taptree import MAX_TAPSCRIPT_SIZE, MAX_TAPTREE_DEPTH
 from embit.psbt import CompressMode, InputScope, OutputScope, PSBT, PSBTError
 from embit.psbtview import GlobalTransactionView, PSBTView
-from embit.liquid.pset import LInputScope, LOutputScope, PSET
-from embit.liquid.psetview import GlobalLTransactionView, PSETView
-from embit.liquid.transaction import (
-    LTransaction,
-    LTransactionInput,
-    LTransactionOutput,
-    Proof,
-    RangeProof,
-    TxInWitness,
-    TxOutWitness,
-)
 from embit.script import Script, Witness, address_to_scriptpubkey
 from embit.transaction import (
     Transaction,
@@ -205,9 +194,6 @@ class ParsingTest(TestCase):
                 (PSBTView.view, b"psbt\xff\x01\x00" + big),
                 (PSBTView.view, b"psbt\xff\x01\x02" + big),
                 (PSBTView.view, b"psbt\xff\x01\x70" + big),
-                (LTransaction.read_from, bytes(5) + big),
-                (Proof.read_from, big),
-                (PSETView.view, b"pset\xff" + big),
             ):
                 stream = TrackingStream(raw)
                 with self.assertRaises((EmbitError, ValueError)):
@@ -255,10 +241,7 @@ class ParsingTest(TestCase):
             CountedPSBT.parse(v2(PSBT.MAGIC, 1000))
         # one per scope read, not one per declared input
         self.assertTrue(len(created) < 5)
-        for magic, view, methods in (
-            (PSBT.MAGIC, PSBTView.view, ("fee", "verify")),
-            (PSET.MAGIC, PSETView.view, ("verify",)),
-        ):
+        for magic, view, methods in ((PSBT.MAGIC, PSBTView.view, ("fee", "verify")),):
             for name in methods:
                 method = getattr(view(BytesIO(v2(magic, compact.MAX_SIZE))), name)
                 if tracemalloc:
@@ -269,10 +252,7 @@ class ParsingTest(TestCase):
                     peak = tracemalloc.get_traced_memory()[1]
                     tracemalloc.stop()
                     self.assertTrue(peak < 2**20)
-        for magic, parse, view in (
-            (PSBT.MAGIC, PSBT.parse, PSBTView.view),
-            (PSET.MAGIC, PSET.parse, PSETView.view),
-        ):
+        for magic, parse, view in ((PSBT.MAGIC, PSBT.parse, PSBTView.view),):
             with self.assertRaises((EmbitError, ValueError)):
                 parse(v2(magic, compact.MAX_SIZE))
             for count in (compact.MAX_SIZE + 1, 2**63, 2**64 - 1):
@@ -548,54 +528,6 @@ class ParsingTest(TestCase):
         ms = Miniscript.read_from(BytesIO(b"v:older(1)"), size=size)
         self.assertEqual(size.size, len(ms.compile()) - 1)
 
-    def test_liquid_transaction_fields_are_complete(self):
-        # Short reads of fixed fields and proofs were accepted: a truncated
-        # transaction parsed with a shorter locktime, proof or asset.
-        tx = LTransaction(
-            vin=[LTransactionInput(bytes(range(32)), 1, Script(b""))],
-            vout=[
-                LTransactionOutput(bytes([1]) + bytes(range(32)), 42, Script(b"\x51")),
-                LTransactionOutput(
-                    b"\x0a" + bytes(32),
-                    b"\x08" + bytes(32),
-                    Script(b""),
-                    ecdh_pubkey=b"\x02" + bytes(32),
-                ),
-            ],
-        )
-        tx.vout[1].witness = TxOutWitness(Proof(b"\x01\x02"), RangeProof(bytes(10)))
-        raw = tx.serialize()
-        self.assertEqual(LTransaction.parse(raw).serialize(), raw)
-        for n in range(len(raw)):
-            with self.assertRaises((EmbitError, ValueError)):
-                LTransaction.parse(raw[:n])
-            with self.assertRaises((EmbitError, ValueError)):
-                LTransaction.read_vout(BytesIO(raw[:n]), 0)
-        # the witness flag is 0 or 1
-        for flag in (b"\x02", b"\xff"):
-            with self.assertRaises(TransactionError):
-                LTransaction.parse(raw[:4] + flag + raw[5:])
-
-    def test_pset_integer_fields_have_fixed_sizes(self):
-        # Integers of any length were accepted; longer than their field they
-        # failed to serialize with OverflowError.
-        for cls, key, size in (
-            (LInputScope, b"\xfc\x08elements\x00", 8),
-            (LInputScope, b"\xfc\x04pset\x00", 8),
-            (LInputScope, b"\xfc\x04pset\x0a", 8),
-            (LOutputScope, b"\xfc\x04pset\x08", 4),
-        ):
-            for length in (0, size - 1, size + 1):
-                stream = BytesIO(compact.to_bytes(length) + b"\xff" * length)
-                with self.assertRaises(PSBTError):
-                    cls().read_value(stream, key)
-            value = compact.to_bytes(size) + b"\x07" * size
-            scope = cls()
-            scope.read_value(BytesIO(value), key)
-            self.assertTrue(
-                compact.to_bytes(len(key)) + key + value in scope.serialize()
-            )
-
     def test_megabyte_strings_are_bounded(self):
         # Base58 decoding and number parsing were quadratic: a 1 MB address
         # took minutes, a 1 MB timelock in a descriptor 99 s.
@@ -647,7 +579,7 @@ class ParsingTest(TestCase):
         self.assertEqual(Transaction.read_vout(BytesIO(raw), 0)[1], tx.hash())
 
     def test_witness_flag_needs_a_witness(self):
-        # Bitcoin Core and Elements reject a witness serialization in which
+        # Bitcoin Core rejects a witness serialization in which
         # every witness is empty: "Superfluous witness record". It parsed, and
         # serialized as other bytes, without the marker or flag.
         tx = self.transaction()
@@ -665,19 +597,6 @@ class ParsingTest(TestCase):
         raw = tx.serialize()
         self.assertEqual(Transaction.parse(raw).serialize(), raw)
         self.assertEqual(Transaction.read_vout(BytesIO(raw), 0)[1], tx.hash())
-        ltx = LTransaction(
-            vin=[LTransactionInput(bytes(range(32)), 1, Script(b""))],
-            vout=[
-                LTransactionOutput(bytes([1]) + bytes(range(32)), 42, Script(b"\x51"))
-            ],
-        )
-        raw = ltx.serialize()
-        witnesses = TxInWitness().serialize() + TxOutWitness().serialize()
-        flagged = raw[:4] + b"\x01" + raw[5:] + witnesses
-        with self.assertRaises(TransactionError):
-            LTransaction.parse(flagged)
-        with self.assertRaises(TransactionError):
-            LTransaction.read_vout(BytesIO(flagged), 0)
 
     def test_existing_fixture(self):
         psbt = PSBT.from_string(PSBTS[0])
@@ -1017,25 +936,6 @@ class ParsingTest(TestCase):
             PSBT.parse(payload)
         with self.assertRaises(PSBTError):
             PSBTView.view(BytesIO(payload))
-
-    def test_liquid_global_tx_scriptsig_must_be_empty(self):
-        asset = bytes([1]) + bytes(range(32))
-        for script_sig, ok in ((b"", True), (b"\x51", False)):
-            tx = LTransaction(
-                vin=[LTransactionInput(bytes(range(32)), 1, Script(script_sig))],
-                vout=[LTransactionOutput(asset, 42, Script(b"\x51"))],
-            )
-            raw = tx.serialize()
-            view = GlobalLTransactionView(BytesIO(raw), 0, len(raw))
-            if ok:
-                self.assertEqual(view.num_vout, 1)
-                self.assertEqual(view.vout(0).value, 42)
-                self.assertEqual(view.vin(0).serialize(), tx.vin[0].serialize())
-            else:
-                for access in (lambda v: v.num_vout, lambda v: v.vin(0)):
-                    view = GlobalLTransactionView(BytesIO(raw), 0, len(raw))
-                    with self.assertRaises(PSBTError):
-                        access(view)
 
     def test_bounded_view_short_reads_and_output_length(self):
         raw = self.transaction().serialize()

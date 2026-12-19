@@ -21,4 +21,3 @@ if sys.implementation.name != "micropython":
     from .test_ecdh import *
     from .test_ripemd160 import *
     from .test_bindings import *
-    from .test_threading import *

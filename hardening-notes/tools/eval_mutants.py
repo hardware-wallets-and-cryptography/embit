@@ -2,11 +2,10 @@ import sys, pickle, hashlib
 
 sys.path.insert(0, sys.argv[1])
 from embit.psbt import PSBT
-from embit.liquid.pset import PSET
 
 muts = pickle.load(open("hardening-notes/embit-hardening/mutants.pkl", "rb"))
 res = []
-for name, cls in (("psbt", PSBT), ("pset", PSET)):
+for name, cls in (("psbt", PSBT),):
     for m in muts[name]:
         if (
             len(m) > 6

@@ -5,7 +5,7 @@ sys.path.insert(0, "tests")
 from tests import test_fuzz as tf
 
 out = {}
-for name in ("psbt", "pset"):
+for name in ("psbt",):
     mutate, parse, check, corpus = tf.TARGETS[name]()
     rng = random.Random(77 * 1000003 + zlib.crc32(name.encode()))
     out[name] = [

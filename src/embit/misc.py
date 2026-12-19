@@ -10,7 +10,7 @@ if not TYPE_CHECKING and sys.implementation.name == "micropython":
     from micropython import const
     import secp256k1
 else:
-    # ec, bip32 and liquid.descriptor import the backend from here
+    # ec and bip32 import the backend from here
     from .util import secp256k1 as secp256k1
 
     def const(x: int) -> int:

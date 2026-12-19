@@ -246,7 +246,7 @@ class PSBTView:
     Either version should be 2 or tx_offset should be int, otherwise you get an error
     """
 
-    # for subclasses like PSET
+    # subclasses can override these
     MAGIC = b"psbt\xff"
     PSBTIN_CLS = InputScope
     PSBTOUT_CLS = OutputScope
@@ -716,14 +716,14 @@ class PSBTView:
         if scope.txid != vin.txid or scope.vout != vin.vout or sequence != vin.sequence:
             raise PSBTError("Input %d changed after it was checked" % i)
 
-    # compress is not used here, but may be used by subclasses (liquid)
+    # compress is not used here, but subclasses may use it
     def vin(self, i, compress=None):
         """Input i's outpoint and sequence, as read by _pin_inputs()."""
         if i < 0 or i >= self.num_inputs:
             raise PSBTError("Invalid input index")
         return self._pinned_vin(i)
 
-    # compress is not used here, but may be used by subclasses (liquid)
+    # compress is not used here, but subclasses may use it
     def vout(self, i, compress=None):
         """Output i, checked against the outputs fee() summed."""
         if i < 0 or i >= self.num_outputs:

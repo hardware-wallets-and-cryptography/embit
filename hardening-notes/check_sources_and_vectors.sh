@@ -13,7 +13,6 @@ TST=tests/tests/data/vectors
 G=https://raw.githubusercontent.com
 BIPS=9f3d3bc6a60db16efbdc71ac8f7ea30217fc0c39
 CORE=4cf0f7c80cd4da7c7f79a958f7455c4bfd1f86aa
-ELEM=3c40bb994720616841715448cb9957ada984c556
 MNEM=b57a5ad77a981e743f4167ab2f7927a55c1e82a8
 SHAM=4c63da0a50696e58b48f300737c4b540928d134c
 SLIP=dea491772f32b78a75c1190f2102037f1964fa81
@@ -46,7 +45,6 @@ url() {
     bitcoin-core/transaction.h) echo "$G/bitcoin/bitcoin/$CORE/src/primitives/transaction.h" ;;
     bitcoin-core/sighash.json | bitcoin-core/tx_valid.json)
       echo "$G/bitcoin/bitcoin/$CORE/src/test/data/${1#bitcoin-core/}" ;;
-    elements/*) echo "$G/ElementsProject/elements/$ELEM/src/primitives/${1#elements/}" ;;
     python-mnemonic/mnemonic.py) echo "$G/trezor/python-mnemonic/$MNEM/src/mnemonic/mnemonic.py" ;;
     python-mnemonic/vectors.json) echo "$G/trezor/python-mnemonic/$MNEM/vectors.json" ;;
     python-shamir-mnemonic/vectors.json) echo "$G/trezor/python-shamir-mnemonic/$SHAM/vectors.json" ;;

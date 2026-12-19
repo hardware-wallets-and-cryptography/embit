@@ -6,7 +6,6 @@ test and vector PSBTs, their mutations, edge cases and random bytes."""
 import re, glob, random
 from binascii import a2b_base64
 from embit.psbt import PSBT, PSBTError, _check_partial_sig
-from embit.liquid.pset import PSET
 
 
 def core(sig):
@@ -64,10 +63,10 @@ for f in glob.glob("tests/tests/*.py") + glob.glob(
         text = open(f).read()
     except Exception:
         continue
-    for b in re.findall(r"cHNi[dl]P8[A-Za-z0-9+/=]+|cHNldP8[A-Za-z0-9+/=]+", text):
+    for b in re.findall(r"cHNi[dl]P8[A-Za-z0-9+/=]+", text):
         try:
             raw = a2b_base64(b)
-            p = (PSET if raw.startswith(b"pset") else PSBT).parse(raw)
+            p = PSBT.parse(raw)
         except Exception:
             continue
         for inp in p.inputs:

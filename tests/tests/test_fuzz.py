@@ -6,7 +6,7 @@ error contract for untrusted input:
 
 1. Errors: parsing returns or raises EmbitError or ValueError, nothing else.
 2. Results: a value that parses is usable. Transaction, Script, Witness and
-   HDKey serialize back to the same bytes; PSBT and PSET serialization is
+   HDKey serialize back to the same bytes; PSBT serialization is
    idempotent after one round trip; PSBTView agrees with PSBT.
 3. Time: no single input takes more than MAX_SECONDS.
 
@@ -31,9 +31,6 @@ from embit.base import EmbitError
 from embit.bip32 import HDKey
 from embit.descriptor import Descriptor
 from embit.descriptor.checksum import add_checksum
-from embit.liquid.pset import PSET
-from embit.liquid.psetview import PSETView
-from embit.liquid.transaction import LTransaction
 from embit.psbt import PSBT, CompressMode
 from embit.psbtview import PSBTView
 from embit.script import Script, Witness, address_to_scriptpubkey
@@ -43,7 +40,6 @@ from embit.transaction import Transaction, TransactionInput, TransactionOutput
 
 from .test_bech32 import bech32_vectors
 from .test_psbtview import PSBTS
-from .test_psetview import PSETS
 from .test_taproot import (
     B64PSBT,
     B64SIGNED,
@@ -53,7 +49,6 @@ from .test_taproot import (
     TAPTREE_PSBT,
 )
 from .test_taptree import ADDRESSES, DESCS, PUBKEYS, TPRVS, TPUBS
-from .test_threading import B64PSET, BLINDED, REBLINDED, UNBLINDED
 from .test_vectors_bech32 import BIP173, BIP350
 from .test_vectors_descriptor import VECTORS_BY_BIP
 from .test_vectors_psbt import ROOT as BIP174_ROOT
@@ -328,10 +323,6 @@ def _psbt_bytes(v2=True):
     return raws + upgraded
 
 
-def _pset_bytes():
-    return [a2b_base64(s) for s in PSETS + [B64PSET, UNBLINDED, BLINDED, REBLINDED]]
-
-
 def _transactions():
     txs = []
     for psbt in _parsed_psbts():
@@ -350,17 +341,6 @@ def _transactions():
     for case in BIP341["keyPathSpending"]:
         txs.append(unhexlify(case["given"]["rawUnsignedTx"]))
         txs.append(unhexlify(case["auxiliary"]["fullySignedTx"]))
-    return txs
-
-
-def _ltransactions():
-    txs = []
-    for raw in _pset_bytes():
-        pset = PSET.parse(raw)
-        txs.append(pset.tx.serialize())
-        for inp in pset.inputs:
-            if inp.non_witness_utxo is not None:
-                txs.append(inp.non_witness_utxo.serialize())
     return txs
 
 
@@ -537,7 +517,7 @@ def _parse_psbt_string(rng, s):
     return PSBT.from_string(s, compress=compress), compress
 
 
-def _view_summary(cls, data, compress, liquid=False):
+def _view_summary(cls, data, compress):
     view = cls.view(BytesIO(data), compress=compress)
     for i in range(view.num_inputs):
         view.input(i)
@@ -545,10 +525,6 @@ def _view_summary(cls, data, compress, liquid=False):
     for i in range(view.num_outputs):
         view.output(i)
         view.vout(i)
-    if liquid:
-        # Elements lets outputs omit the explicit asset and amount, so their
-        # vouts may not serialize, and fees are explicit outputs.
-        return None
     try:
         view.fee()
     except ALLOWED:
@@ -580,21 +556,6 @@ def _check_view(seen, data):
         [vout.serialize() for vout in tx.vout],
     )
     require(seen == expected, "PSBTView and PSBT disagree")
-
-
-def _parse_pset(rng, data):
-    compress = rng.choice(COMPRESS_MODES)
-    return PSET.parse(data, compress=compress), compress
-
-
-def _check_pset(parsed, data):
-    pset, compress = parsed
-    _psbt_round_trip(PSET, pset, compress)
-
-
-def _parse_psetview(rng, data):
-    compress = rng.choice(COMPRESS_MODES)
-    return _view_summary(PSETView, data, compress, liquid=True)
 
 
 def _round_trip(parsed, data):
@@ -726,11 +687,6 @@ TARGETS = {
     "slip39": lambda: _str_target(
         _plain(Share.parse), _check_share, _slip39_mnemonics(), mutate_slip39
     ),
-    "pset": lambda: _bytes_target(_parse_pset, _check_pset, _pset_bytes()),
-    "psetview": lambda: _bytes_target(_parse_psetview, _check_none, _pset_bytes()),
-    "ltransaction": lambda: _bytes_target(
-        _plain(LTransaction.parse), _round_trip, _ltransactions()
-    ),
 }
 
 
@@ -850,12 +806,3 @@ class FuzzTest(TestCase):
 
     def test_slip39(self):
         self.fuzz("slip39")
-
-    def test_pset(self):
-        self.fuzz("pset")
-
-    def test_psetview(self):
-        self.fuzz("psetview")
-
-    def test_ltransaction(self):
-        self.fuzz("ltransaction")

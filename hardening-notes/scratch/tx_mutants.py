@@ -1,4 +1,4 @@
-"""S5: transaction and Liquid transaction mutants through one tree.
+"""S5: transaction mutants through one tree.
 Usage: tx_mutants.py gen N | tx_mutants.py eval <src> <out>"""
 
 import sys, random, pickle, unittest
@@ -8,7 +8,7 @@ if sys.argv[1] == "gen":
     from tests import test_fuzz as tf
 
     out = {}
-    for name in ("transaction", "ltransaction"):
+    for name in ("transaction",):
         mutate, parse, check, corpus = tf.TARGETS[name]()
         rng = random.Random(4242)
         out[name] = list(corpus) + [
@@ -21,11 +21,10 @@ else:
     sys.path.insert(0, sys.argv[2])
     from io import BytesIO
     from embit.transaction import Transaction
-    from embit.liquid.transaction import LTransaction
 
     muts = pickle.load(open("hardening-notes/embit-hardening/tx_mutants.pkl", "rb"))
     res = []
-    for name, cls in (("transaction", Transaction), ("ltransaction", LTransaction)):
+    for name, cls in (("transaction", Transaction),):
         for m in muts[name]:
             try:
                 r = "ok " + cls.parse(m).serialize().hex()[:24]

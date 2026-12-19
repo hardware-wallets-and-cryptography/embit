@@ -81,62 +81,10 @@ class BindingsTest(TestCase):
         # secp256k1_ecdh(), secp256k1_ecdsa_signature_normalize() had none.
         source = inspect.getsource(ctypes_secp256k1)
         names = sorted(set(re.findall(r"_secp\.(secp256k1_\w+)\(", source)))
-        self.assertTrue(len(names) > 40)
+        self.assertTrue(len(names) > 25)
         for name in names:
             if _ctypes_has_symbol(name):
                 self.assertIsNotNone(getattr(_CTYPES_SECP, name).argtypes, name)
-
-    @skip_unless_backend(
-        _ctypes_has_symbol("secp256k1_pedersen_blind_generator_blind_sum"),
-        "ctypes backend missing the rangeproof module; skipping its binding check",
-    )
-    def test_blind_sum_does_not_change_its_arguments(self):
-        # libsecp256k1 writes the result over the last blinding factor. The
-        # binding meant to pass a copy, but bytes() of a bytes object is that
-        # object, so the caller's bytes changed in place, constants included.
-        values = [7, 3, 4]
-        abfs = [bytes([i]) * 32 for i in (1, 2, 3)]
-        vbfs = [bytes([i]) * 32 for i in (4, 5, 6)]
-        last = ctypes_secp256k1.pedersen_blind_generator_blind_sum(
-            values, abfs, vbfs, 1
-        )
-        self.assertEqual(abfs, [bytes([i]) * 32 for i in (1, 2, 3)])
-        self.assertEqual(vbfs, [bytes([i]) * 32 for i in (4, 5, 6)])
-        # as the last output's factor, it balances the input against the
-        # outputs: the sums of value * abf + vbf are equal mod n
-        r = [int.from_bytes(f, "big") for f in abfs]
-        s = [int.from_bytes(f, "big") for f in vbfs[:-1] + [last]]
-        terms = [v * a + b for v, a, b in zip(values, r, s)]
-        self.assertEqual(terms[0] % SECP256K1_ORDER, sum(terms[1:]) % SECP256K1_ORDER)
-
-    @skip_unless_backend(
-        _ctypes_has_symbol("secp256k1_pedersen_blind_generator_blind_sum"),
-        "ctypes backend missing the rangeproof module; skipping its binding check",
-    )
-    def test_blind_sum_checks_its_arguments(self):
-        # libsecp256k1 reads two 32-byte factors per value, past the end of
-        # shorter ones, and aborts the process for too many inputs
-        blind_sum = ctypes_secp256k1.pedersen_blind_generator_blind_sum
-        values = [7, 3, 4]
-        abfs = [bytes([i]) * 32 for i in (1, 2, 3)]
-        vbfs = [bytes([i]) * 32 for i in (4, 5, 6)]
-        for num_inputs in (0, 1, 2):
-            self.assertEqual(len(blind_sum(values, abfs, vbfs, num_inputs)), 32)
-        for num_inputs in (-1, 3, 4, 2**64):
-            with self.assertRaises(ValueError):
-                blind_sum(values, abfs, vbfs, num_inputs)
-        with self.assertRaises(ValueError):
-            blind_sum([], [], [], 0)
-        for gens, factors in ((abfs[:2], vbfs), (abfs, vbfs[:2]), (abfs * 2, vbfs)):
-            with self.assertRaises(ValueError):
-                blind_sum(values, gens, factors, 1)
-        for i in range(3):
-            for size in (0, 31, 33):
-                bad = [b"\x09" * size]
-                with self.assertRaises(ValueError):
-                    blind_sum(values, abfs[:i] + bad + abfs[i + 1 :], vbfs, 1)
-                with self.assertRaises(ValueError):
-                    blind_sum(values, abfs, vbfs[:i] + bad + vbfs[i + 1 :], 1)
 
     def test_identity(self):
         """1 * G"""

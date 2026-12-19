@@ -90,9 +90,6 @@ testpaths = [
 
 [tool.coverage.run]
 branch = true
-omit = [
-    "*/liquid/*",
-]
 
 [tool.coverage.report]
 # the pure-Python total of lines and branches minus 1; pytest-cov applies it to
@@ -114,7 +111,3 @@ warn_unreachable = true
 warn_unused_configs = true
 no_implicit_reexport = false
 
-[[tool.mypy.overrides]]
-# the Liquid modules aren't typed yet: mypy reports errors in the others only
-module = ["embit.liquid", "embit.liquid.*"]
-ignore_errors = true

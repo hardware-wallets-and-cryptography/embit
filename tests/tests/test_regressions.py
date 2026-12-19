@@ -246,7 +246,7 @@ class RegressionTest(TestCase):
             for hrp in ("bc", "tb", "bcrt"):
                 sc = address_to_scriptpubkey(bech32.encode(hrp, ver, prog))
                 self.assertEqual(hexlify(sc.data).decode(), script)
-            # BIP173's invalid example, Litecoin and Liquid
+            # HRPs of other networks: BIP173's invalid example, Litecoin and "ex"
             for hrp in ("tc", "ltc", "ex"):
                 with self.assertRaises(EmbitError):
                     address_to_scriptpubkey(bech32.encode(hrp, ver, prog))

@@ -15,7 +15,7 @@ except ImportError:
 
         _secp = _ctypes_secp256k1._secp
 
-        # For optional modules (ECDH/Schnorr/recovery/ZKP), keep ctypes when symbols
+        # For optional modules (ECDH/Schnorr/recovery), keep ctypes when symbols
         # are exported by the loaded library, otherwise use pure-Python fallbacks when
         # available or hide the API so tests can skip capability-dependent paths.
         from . import py_secp256k1 as _py_secp256k1
@@ -44,25 +44,6 @@ except ImportError:
                 "secp256k1_ecdsa_recoverable_signature_convert"
             ),
             "ecdsa_recover": "secp256k1_ecdsa_recover",
-            "generator_parse": "secp256k1_generator_parse",
-            "generator_generate": "secp256k1_generator_generate",
-            "generator_generate_blinded": "secp256k1_generator_generate_blinded",
-            "generator_serialize": "secp256k1_generator_serialize",
-            "pedersen_commitment_parse": "secp256k1_pedersen_commitment_parse",
-            "pedersen_commitment_serialize": "secp256k1_pedersen_commitment_serialize",
-            "pedersen_commit": "secp256k1_pedersen_commit",
-            "pedersen_blind_generator_blind_sum": (
-                "secp256k1_pedersen_blind_generator_blind_sum"
-            ),
-            "pedersen_verify_tally": "secp256k1_pedersen_verify_tally",
-            "rangeproof_rewind": "secp256k1_rangeproof_rewind",
-            "rangeproof_verify": "secp256k1_rangeproof_verify",
-            "rangeproof_sign": "secp256k1_rangeproof_sign",
-            "surjectionproof_initialize": "secp256k1_surjectionproof_initialize",
-            "surjectionproof_generate": "secp256k1_surjectionproof_generate",
-            "surjectionproof_verify": "secp256k1_surjectionproof_verify",
-            "surjectionproof_serialize": "secp256k1_surjectionproof_serialize",
-            "surjectionproof_parse": "secp256k1_surjectionproof_parse",
         }
         for _name, _symbol in _OPTIONAL_SYMBOLS.items():
             if _has_ctypes_symbol(_symbol):

@@ -44,12 +44,7 @@ the inputs, outpoints and outputs `fee()` checked.
 
 That scan releases each temporary input scope before parsing the next one,
 rather than retaining the previous iteration's complete previous transaction.
-`view.fee()` takes its amounts from the same scan that checks them. Liquid
-`PSETView` has no `fee()`; use `PSET.fee()`. `PSETView.sign_input()` and
-`PSETView.sign_with()` default to `verify_utxos=False`, but
-`PSETView.sign_input_with_tapkey()` keeps the strict default and requires every
-input's `non_witness_utxo`; see
-[Compatibility and migration](./psbt.md#compatibility-and-migration).
+`view.fee()` takes its amounts from the same scan that checks them.
 
 Unrelated inputs without candidate signing keys need previous-transaction proofs
 but not redeem/witness scripts. Batch signing skips generating signatures for

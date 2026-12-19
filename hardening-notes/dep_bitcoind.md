@@ -1,8 +1,7 @@
 # Building `bitcoind` for the integration tests
 
-`tests/integration/run_tests.py` starts two regtest nodes: Bitcoin Core for
-`tests/test_psbt.py` and Elements for `tests/test_pset.py` (see
-[dep_elementsd.md](./dep_elementsd.md)). It starts `bitcoind` from `PATH`
+`tests/integration/run_tests.py` starts a regtest Bitcoin Core node for
+`tests/test_psbt.py`. It starts `bitcoind` from `PATH`
 (`Bitcoind.binary` in `tests/integration/util/bitcoin.py`) and fails without
 it. CI does not run these tests.
 
@@ -80,9 +79,8 @@ command -v bitcoind
 ```
 
 `PATH` lasts only for the current shell: export it again in every new terminal,
-or the runner fails with `bitcoind: command not found` (exit code 127). The
-runner also needs `elementsd` on `PATH`; for both daemons and the test command
-see "Running all integration tests" in [dep_elementsd.md](./dep_elementsd.md).
+or the runner fails with `bitcoind: command not found` (exit code 127). For the
+test command see "Run the integration tests" in the top-level `README.md`.
 
 ## Why v29.5
 
@@ -153,14 +151,11 @@ v29.5 they needed these changes in `tests/integration`:
 | Change                                                                                            | Where                                                          | Why                                                                                                                                                                                                                  |
 | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Read RPC replies with `.get("error")` / `.get("result")`                                          | `util/rpc.py`, `BitcoinRPC.__getattr__`                        | The client sends `"jsonrpc": "2.0"`. Since v28.0 (#27101) Core then answers in strict JSON-RPC 2.0: a success has no `error` key, which raised `KeyError: 'error'`.                                                  |
-| Start the daemon with `stdout=subprocess.DEVNULL`                                                 | `util/bitcoin.py`, `Bitcoind.start` (also used by `Elementsd`) | Without `-daemon`, `bitcoind` also logs to stdout. Nothing read the `PIPE`, so after about 64 KB of log `bitcoind` blocked mid-RPC and `generatetoaddress` hung. The log stays in `chain/bitcoin/regtest/debug.log`. |
+| Start the daemon with `stdout=subprocess.DEVNULL`                                                 | `util/bitcoin.py`, `Bitcoind.start`                            | Without `-daemon`, `bitcoind` also logs to stdout. Nothing read the `PIPE`, so after about 64 KB of log `bitcoind` blocked mid-RPC and `generatetoaddress` hung. The log stays in `chain/bitcoin/regtest/debug.log`. |
 | `stop()` returns if the daemon never started or already exited                                    | `util/bitcoin.py`, `Bitcoind.stop`                             | `run_tests.py` stops both daemons in `finally`; an `AttributeError` or `ProcessLookupError` for that daemon hid the real error.                                                                                      |
 | `start()` waits for RPC (`wait_for_rpc()`, up to `startup_timeout`, 60 s) instead of sleeping 1 s | `util/bitcoin.py`, `Bitcoind.start`                            | A slow first launch, still not listening after 1 s, failed with `Connection refused` on port 18778 and left an empty datadir. It also reports a daemon that exits at launch, with its exit code.                     |
 | Add `-deprecatedrpc=create_bdb`                                                                   | `util/bitcoin.py`, `Bitcoind.cmd`                              | v26 to v29 create legacy wallets only with this flag.                                                                                                                                                                |
 | `rpc.createwallet(wname, True, True, "", False, False)`                                           | `tests/test_psbt.py`, `sign_with_descriptor`                   | Arguments: disable private keys, blank, no passphrase, no avoid-reuse, `descriptors=False`. The default descriptor wallet rejects `importmulti` ("Only legacy wallets are supported by this command").               |
-
-`elementsd` must also be on `PATH`: `run_tests.py` starts it for `test_pset.py`.
-This script does not build Elements; see [dep_elementsd.md](./dep_elementsd.md).
 
 To use v30 or later instead (`LEGACY_WALLET=0`), replace `importmulti` with
 `importdescriptors` (same `desc`, `internal`, `timestamp` and `range` fields,

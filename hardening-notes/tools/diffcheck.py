@@ -4,7 +4,6 @@ from binascii import a2b_base64
 src = sys.argv[1]
 sys.path.insert(0, src)
 from embit.psbt import PSBT
-from embit.liquid.pset import PSET
 
 blobs = set()
 for f in glob.glob("tests/tests/*.py") + glob.glob(
@@ -14,7 +13,7 @@ for f in glob.glob("tests/tests/*.py") + glob.glob(
         text = open(f).read()
     except Exception:
         continue
-    for m in re.findall(r"cHNi[dl]P8[A-Za-z0-9+/=]+|cHNldP8[A-Za-z0-9+/=]+", text):
+    for m in re.findall(r"cHNi[dl]P8[A-Za-z0-9+/=]+", text):
         blobs.add(m)
 out = []
 for b in sorted(blobs):
@@ -22,7 +21,7 @@ for b in sorted(blobs):
         raw = a2b_base64(b)
     except Exception:
         continue
-    cls = PSET if raw.startswith(b"pset") else PSBT
+    cls = PSBT
     try:
         p = cls.parse(raw)
         r = "v%s %s" % (p.version, hashlib.sha256(p.serialize()).hexdigest()[:16])

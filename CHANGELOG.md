@@ -50,8 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `EmbitError` for a bech32 or bech32m address whose human-readable part
   belongs to no network in `embit.networks.NETWORKS` (`bc`, `tb`, `bcrt`), as
   Bitcoin Core does. Such addresses, like the `tc1` ones that BIP173 and
-  BIP350 list as invalid, returned a script. Liquid addresses are decoded by
-  `embit.liquid.addresses.addr_decode()`.
+  BIP350 list as invalid, returned a script.
 - `ec.Signature.parse()` and `read_from()` raise `ECError` for input shorter
   than two bytes, which raised `IndexError`.
 - On the pure-Python backend, `ec.PublicKey.parse()`, `read_from()` and
@@ -131,66 +130,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
   of `RuntimeError` on truncated input, and reject integers that are not in
   their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's
-  `ReadCompactSize()` does. Transactions, scripts, PSBTs and PSETs using such
+  `ReadCompactSize()` does. Transactions, scripts and PSBTs using such
   lengths or counts are now rejected.
 - Lengths and counts above `compact.MAX_SIZE` in scripts, witnesses,
-  transactions, PSBT and PSET keys and values, `PSBTView` and `PSETView` raise
+  transactions, PSBT keys and values and `PSBTView` raise
   `ValueError` before anything is read for them. They used to raise
   `OverflowError` or request the declared length from the stream.
-- PSBTv2 and PSET input and output counts (`PSBT_GLOBAL_INPUT_COUNT`,
+- PSBTv2 input and output counts (`PSBT_GLOBAL_INPUT_COUNT`,
   `PSBT_GLOBAL_OUTPUT_COUNT`) above `compact.MAX_SIZE` raise `PSBTError` in
   `PSBT.parse()` and `PSBTView.view()`. `PSBTView.fee()` and `verify()` raised
   `OverflowError` for counts of 2^63 and more.
-- PSBTv2 and PSET inputs raise `PSBTError` in `PSBT.parse()` and
+- PSBTv2 inputs raise `PSBTError` in `PSBT.parse()` and
   `PSBTView.input()` unless `PSBT_IN_REQUIRED_TIME_LOCKTIME` is a 4-byte
   timestamp of at least 500000000 and `PSBT_IN_REQUIRED_HEIGHT_LOCKTIME` a
   4-byte block height from 1 to 499999999, as BIP370 and Bitcoin Core require.
   Any value was kept as an unknown field before.
-- PSBT and PSET inputs raise `PSBTError` in `PSBT.parse()` and
+- PSBT inputs raise `PSBTError` in `PSBT.parse()` and
   `PSBTView.input()` for a `PSBT_IN_TAP_KEY_SIG` or `PSBT_IN_TAP_SCRIPT_SIG`
   signature that is not 64 or 65 bytes, and for a `PSBT_IN_TAP_LEAF_SCRIPT`
   whose control block is not 33 + 32m bytes with m at most 128 or whose value
   lacks the leaf version (BIP371, BIP341). Such fields were accepted. Malformed
   control blocks that used to fail later with another error, such as `ECError`,
   now raise `PSBTError`.
-- PSBT and PSET inputs raise `PSBTError` in `PSBT.parse()` and
+- PSBT inputs raise `PSBTError` in `PSBT.parse()` and
   `PSBTView.input()` for a `PSBT_IN_TAP_INTERNAL_KEY` or
   `PSBT_IN_TAP_MERKLE_ROOT` key with key data and for a Merkle root that is
   not 32 bytes, and outputs in `PSBT.parse()` and `PSBTView.output()` for a
   `PSBT_OUT_TAP_INTERNAL_KEY` key with key data, as BIP371 and Bitcoin Core
   require. Such fields were accepted.
-- PSBT and PSET inputs and outputs raise `PSBTError` in `PSBT.parse()`,
+- PSBT inputs and outputs raise `PSBTError` in `PSBT.parse()`,
   `PSBTView.input()` and `PSBTView.output()` for a second
   `PSBT_IN_TAP_BIP32_DERIVATION`, `PSBT_IN_TAP_INTERNAL_KEY`,
   `PSBT_IN_TAP_MERKLE_ROOT`, `PSBT_OUT_TAP_INTERNAL_KEY` or
   `PSBT_OUT_TAP_BIP32_DERIVATION` with the same key, and compressed inputs for
   a second `PSBT_IN_NON_WITNESS_UTXO`, as BIP174 and Bitcoin Core require.
   The first or the last value was kept.
-- PSBTs and PSETs raise `PSBTError` for a BIP32 derivation shorter than its
+- PSBTs raise `PSBTError` for a BIP32 derivation shorter than its
   4-byte fingerprint, as BIP174, BIP371 and Bitcoin Core require: in
   `PSBT.parse()` for `PSBT_GLOBAL_XPUB`, and in `PSBT.parse()`,
   `PSBTView.input()` and `PSBTView.output()` for `PSBT_IN_BIP32_DERIVATION`,
   `PSBT_OUT_BIP32_DERIVATION` and the origin in `PSBT_IN_TAP_BIP32_DERIVATION`
   and `PSBT_OUT_TAP_BIP32_DERIVATION`. Such values were read as a fingerprint
   of 0 to 3 bytes.
-- PSBT and PSET inputs raise `PSBTError` in `PSBT.parse()` and
+- PSBT inputs raise `PSBTError` in `PSBT.parse()` and
   `PSBTView.input()` for a `PSBT_IN_PARTIAL_SIG` that is not a BIP66 strict
   DER signature followed by a defined sighash type, as Bitcoin Core requires.
   Any value was accepted. Signatures with a high S value still parse, as in
   Core.
-- `embit.liquid.pset`, `embit.liquid.psetview` and `embit.liquid.transaction`
-  import names explicitly instead of with `*`. Every embit class, function and
-  constant that was importable from them still is (for example `ser_string`
-  from `embit.liquid.psetview`), but the standard library helpers and modules
-  that the star imports passed on are not: `hexlify`, `unhexlify`,
-  `a2b_base64`, `b2a_base64`, `bip32` and `script` from `embit.liquid.pset`
-  and `embit.liquid.psetview`, and also `BytesIO`, `OrderedDict`, `gc`, `sys`,
-  `ec`, `hashes`, `secp256k1` and `slip77` from `embit.liquid.psetview`.
-  Import them from their own modules.
-- `embit.liquid.blip32`, `embit.liquid.pset` and `embit.liquid.transaction` no
-  longer import modules they don't use, so `sys` (`embit.liquid.blip32`),
-  `compact`, `BytesIO` and `OrderedDict` (`embit.liquid.pset`), and `io` and
-  `hashes` (`embit.liquid.transaction`) can't be imported from them any more.
 - `embit.descriptor.base` and `embit.util.key` no longer import modules they
   don't use, so `BytesIO` (`embit.descriptor.base`) and `random`
   (`embit.util.key`) can't be imported from them any more.
@@ -208,6 +194,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   S of n or more, as libsecp256k1 does; they returned a signature that no key
   verifies.
 
+### Removed
+
+- Liquid support: embit is Bitcoin-only. The `embit.liquid` package and all
+  its modules (`addresses`, `blech32`, `blip32`, `descriptor`, `finalizer`,
+  `networks`, `pset`, `psetview`, `slip77`, `transaction`) are gone, and with
+  them PSET, confidential transactions, blinded descriptors and Liquid
+  addresses. Code that imports from `embit.liquid` fails with `ImportError`;
+  for example, import `ser_string` from `embit.psbt` instead of
+  `embit.liquid.psetview`.
+- The secp256k1-zkp bindings of the ctypes backend: `generator_parse()`,
+  `generator_generate()`, `generator_generate_blinded()`,
+  `generator_serialize()`, `pedersen_commitment_parse()`,
+  `pedersen_commitment_serialize()`, `pedersen_commit()`,
+  `pedersen_blind_generator_blind_sum()`, `pedersen_verify_tally()`,
+  `rangeproof_rewind()`, `rangeproof_verify()`, `rangeproof_sign()`,
+  `surjectionproof_initialize()`, `surjectionproof_generate()`,
+  `surjectionproof_verify()`, `surjectionproof_serialize()` and
+  `surjectionproof_parse()`. The library loader no longer prefers a library
+  that exports them.
+
 ### Fixed
 
 - Legacy `SIGHASH_SINGLE` sighashes (`Transaction.sighash_legacy()`,
@@ -224,8 +230,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   vectors pass now. `Transaction.sighash_taproot()` also raises
   `TransactionError` instead of `IndexError` for `SIGHASH_SINGLE` without an
   output at the input's index.
-- `PSBT` and `PSET` replaced an input's sequence of 0 with `0xffffffff` when
-  they built the transaction (`PSBT.tx`, `PSET.tx`, `PSET.blinded_tx`). A
+- `PSBT` replaced an input's sequence of 0 with `0xffffffff` when it built
+  the transaction (`PSBT.tx`). A
   PSBTv0 with such an input serialized to a different unsigned transaction,
   and `PSBT` computed sighashes and signatures for that transaction rather than
   the one in the PSBT, which `PSBTView` signs. When every input had sequence 0,
@@ -234,11 +240,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `embit.util.key.generate_privkey()` drew keys from the non-cryptographic
   `random` module. Nothing in embit calls it; it uses `misc.secure_randint()`
   (the OS random source) now.
-- Bare `except:` clauses (backend detection, `repr()`, Liquid unblinding)
+- Bare `except:` clauses (backend detection, `repr()`)
   also caught `KeyboardInterrupt` and `SystemExit`; they catch `ImportError` or
   `Exception` now.
 - Mutable default arguments were shared between instances: every
-  `InputScope()`, `OutputScope()`, `PSBT()` and Liquid scope created without
+  `InputScope()`, `OutputScope()` and `PSBT()` created without
   `unknown` used the same dict, so an unknown key parsed into one made the next
   report "Duplicated key", and `Transaction()` instances shared their `vin` and
   `vout` lists, and `AllowedDerivation` shared its default indexes. Defaults
@@ -247,20 +253,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no padding, with an extra 10-bit word, producing a mnemonic that does not
   parse. The 128- and 256-bit shares that `ShareSet.generate_shares()` creates
   are unchanged.
-- Liquid PSET issuance value, inflation keys amount and input value fields
-  must be 8 bytes and the output blinder index 4 bytes; longer values parsed
-  and then failed to serialize with `OverflowError`. They raise `PSBTError`.
-- Liquid `LTransaction.parse()`, `read_from()` and `read_vout()` accepted
-  truncated fixed-size fields and proofs, returning a transaction that does not
-  serialize back to its input. They raise `TransactionError` now, also for a
-  witness flag other than 0 or 1.
 - `Transaction.parse()`, `read_from()` and `read_vout()` accepted the witness
   serialization (marker and flag) when every input's witness was empty or
-  there were no inputs, and Liquid `LTransaction` its witness flag when every
-  witness was empty, returning a transaction that serialized to other bytes,
-  without them. Both raise `TransactionError` now ("Superfluous witness
-  record"), as Bitcoin Core and Elements do, also for the previous
-  transactions in PSBTs and PSETs.
+  there were no inputs, returning a transaction that serialized to other
+  bytes, without them. They raise `TransactionError` now ("Superfluous witness
+  record"), as Bitcoin Core does, also for the previous transactions in PSBTs.
 - `slip39.ShareSet.recover()` raised `IndexError` for a share whose group
   index is not below the group count. The group index is the share's x
   coordinate, which the SLIP-0039 reference implementation accepts.
@@ -272,8 +269,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   duplicated or non-8-byte amount and a missing or duplicated script; `PSBT`
   used the last of two amounts and `PSBTView` the first. `PSBT.parse()` also
   requires each PSBTv2 input's previous txid and output index, as `PSBTView`
-  already did. Liquid `PSET` outputs may still omit both fields, as Elements
-  allows for blinded and fee outputs.
+  already did.
 - `PSBT.parse()` read the global unsigned transaction with segwit detection,
   so BIP174's valid PSBTs whose transaction has no inputs failed with
   `TransactionError` (the zero input count looked like a segwit marker), and a
@@ -306,21 +302,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as a 32-bit C `int`. Shared secrets were not affected, as libsecp256k1 reads
   the context only to report illegal arguments. The hash function argument is
   declared as a pointer now.
-- The ctypes backend's `pedersen_blind_generator_blind_sum()` gave
-  libsecp256k1 the caller's last value blinding factor to write the result
-  over: `bytes()` of a `bytes` object is that object, not the copy the binding
-  meant to pass. The caller's object changed in place, even a constant such as
-  `b"\x00" * 32`, and 32 bytes were written into a shorter one. A PSET with an
-  output asset that isn't 32 bytes made `PSET.blind()` overwrite an input's
-  blinding factor, or its own zero constant for every later call. The result
-  is written into a buffer of the binding's own now.
-- The ctypes backend's `pedersen_blind_generator_blind_sum()` passed its
-  arguments to libsecp256k1 unchecked: a `num_inputs` not below the number of
-  values made libsecp256k1 abort the process, fewer blinding factors than
-  values crashed it, and factors shorter than 32 bytes were read past their
-  end. `PSET.blind()` reached the first case with a PSET whose blinding
-  outputs' assets aren't 32 bytes, and the last with a short input blinding
-  factor. These raise `ValueError` now, as do longer factors and empty lists.
 - On the pure-Python backend, an ECDSA signature whose S is (n - 1) / 2, the
   largest S that BIP146 and libsecp256k1 count as low, was treated as high:
   `ec.Signature.parse()` raised `ValueError` for it, `PublicKey.verify()`
@@ -370,8 +351,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hashed the list of items, so witnesses could not go in sets or be dict
   keys. A witness hashes its serialization now, like every embit object, so
   equal witnesses have equal hashes.
-- `PSBT.sign_with()` and `PSBTView.sign_with()` (and the PSET classes that
-  inherit them) raised `AttributeError` when the signer was an extended
+- `PSBT.sign_with()` and `PSBTView.sign_with()` raised `AttributeError` when the signer was an extended
   private descriptor key, or a descriptor holding one such as
   `wpkh(<xprv>)`, and that key's own public key was in an input's script:
   they called `sign()` on the descriptor key, which has none. They sign with
@@ -405,14 +385,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add a `verify_utxos` argument to `PSBT.fee()`, `PSBT.sign_with()`,
   `PSBT.sign_input_with_tapkey()`, `PSBTView.sign_with()`,
   `PSBTView.sign_input()` and `PSBTView.sign_input_with_tapkey()`.
-- Add `PSBTView.fee()` and `PSBTView.verify()`. `PSETView.fee()` raises
-  `NotImplementedError`; use `PSET.fee()`.
+- Add `PSBTView.fee()` and `PSBTView.verify()`.
 - Add `InputScope.signing_script`, which returns the script to sign only
   after checking `redeem_script` and `witness_script` against the input UTXO.
 - Add an optional `compressed` argument to `PublicKey.sec()` that overrides
   the key's compression without changing the key.
-- Add a `verify_utxos` argument, default `False`, to `PSET.fee()`,
-  `PSET.sign_with()`, `PSETView.sign_input()` and `PSETView.sign_with()`.
 - Add "Signing is not fee approval" guidance to the `PSBT` and `PSBTView`
   API docs and the docs README.
 
@@ -468,7 +445,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transaction that pays a higher fee than the one shown.
 - Prevent `PSBTView` from signing outputs, outpoints or sequences that differ
   from those `fee()` checked when the underlying stream changes between reads.
-  `PSETView` pins inputs only; its outputs are committed by `hash_outputs()`.
 
 ### Compatibility
 
@@ -487,10 +463,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PSBTv2 inputs with duplicate or wrong-length outpoint fields fail to parse.
 - `PSBTView` raises `PSBTError` if the stream changes after a value was read.
   Do not call `clear_cache()` between `fee()` and signing.
-- `PSET.sign_input_with_tapkey()` and `PSETView.sign_input_with_tapkey()`
-  default to `verify_utxos=True` with the strict policy, without the
-  Taproot-only exception. Other Liquid fee and signing methods keep unchecked
-  defaults.
 - Code that caught `IndexError` or `AttributeError` for missing or invalid
   previous outputs should catch `PSBTError`.
 
@@ -568,8 +540,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CPython users now need Python 3.10 or newer.
 - Users who need the ctypes backend must provide a compatible system
   `libsecp256k1`; otherwise `embit` falls back to pure Python where possible.
-- Liquid and ZKP operations still require a secp256k1 library exposing the
-  required ZKP symbols.
 - Applications that accepted BIP39 phrases with extra whitespace or newline
   separators should normalize input before passing it to `embit`.
 - Some invalid inputs now raise `ValueError` or `embit`-specific errors instead

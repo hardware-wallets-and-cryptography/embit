@@ -69,7 +69,6 @@ Library is splitted into modules, list of modules sorted by topic:
 - [hashes](./hashes.md) - common bitcoin hash functions like `tagged_hash`, `double_sha256` etc
 
 **Extensions / experimental:**
-- [liquid](./liquid/README.md) - support for confidential assets, liquid transactions, blinded descriptors and psets (elements version of psbt)
 - [slip39](./slip39.md) - shamir secret sharing scheme
 
 ## Errors and limits
@@ -136,8 +135,7 @@ compiled script exactly once the types are checked. They don't apply to
   `HDError`.
 - Addresses: `address_to_scriptpubkey()` and `Script.from_address()` accept
   bech32 addresses only with the HRP of a network in `embit.networks.NETWORKS`,
-  otherwise `EmbitError`. Liquid addresses go through
-  `embit.liquid.addresses.addr_decode()`.
+  otherwise `EmbitError`.
 
 ### Descriptors and miniscript
 
@@ -158,8 +156,7 @@ compiled script exactly once the types are checked. They don't apply to
 - Both backends, libsecp256k1 through ctypes and pure Python, raise
   `ValueError` for invalid input: invalid secrets and tweaks, recovery ids
   outside 0–3, malformed compact and DER encodings, wrong argument lengths,
-  signing extra data that isn't `None` or 32 bytes, and invalid blind sum
-  arguments (ctypes only).
+  and signing extra data that isn't `None` or 32 bytes.
 - ECDSA signatures verify only with a low S, S ≤ (n − 1) / 2 (BIP146). The
   pure-Python `Signature.parse()` refuses a higher S with `ValueError`; with
   libsecp256k1 such a signature parses and then fails `verify()`.
@@ -168,5 +165,4 @@ compiled script exactly once the types are checked. They don't apply to
 - `EMBIT_REQUIRE_BACKEND=1` makes the backend tests fail instead of skipping
   when no library loads ([Testing](/README.md#testing)).
 
-Other changes callers can see, such as the Liquid modules' namespaces, are in
-`CHANGELOG.md` under `[Unreleased]`.
+Other changes callers can see are in `CHANGELOG.md` under `[Unreleased]`.

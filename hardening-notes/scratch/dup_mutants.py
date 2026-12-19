@@ -1,4 +1,4 @@
-"""S5 group B: duplicate each key-value pair of every PSBT/PSET in the tests
+"""S5 group B: duplicate each key-value pair of every PSBT in the tests
 and vector files, one at a time, and record what each tree does with it.
 Usage: dup_mutants.py <src> <out>"""
 
@@ -9,7 +9,6 @@ from binascii import a2b_base64
 sys.path.insert(0, sys.argv[1])
 from embit import compact
 from embit.psbt import PSBT
-from embit.liquid.pset import PSET
 
 blobs = set()
 for f in glob.glob("tests/tests/*.py") + glob.glob(
@@ -19,7 +18,7 @@ for f in glob.glob("tests/tests/*.py") + glob.glob(
         text = open(f).read()
     except Exception:
         continue
-    blobs.update(re.findall(r"cHNi[dl]P8[A-Za-z0-9+/=]+|cHNldP8[A-Za-z0-9+/=]+", text))
+    blobs.update(re.findall(r"cHNi[dl]P8[A-Za-z0-9+/=]+", text))
 
 
 def maps(raw):
@@ -47,7 +46,7 @@ res = []
 for b in sorted(blobs):
     try:
         raw = a2b_base64(b)
-        cls = PSET if raw.startswith(b"pset") else PSBT
+        cls = PSBT
         cls.parse(raw)  # only PSBTs this tree accepts
         ms, tail = maps(raw)
     except Exception:

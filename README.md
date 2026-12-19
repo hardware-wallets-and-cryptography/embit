@@ -14,7 +14,6 @@ Designed to stay small enough for a microcontroller and easy to audit.
 - **Fee safety.** Previous transactions are verified before a fee is approved or an input is signed ([docs/api/psbt.md](./docs/api/psbt.md)).
 - **Signatures.** ECDSA and BIP340 Schnorr signatures use secp256k1 through a C module on MicroPython, `libsecp256k1` through ctypes on CPython, or a slower pure-Python fallback.
 - **Robust parsing.** Malformed input raises only `EmbitError` or `ValueError`, within named size and depth limits. Fuzzing and the official BIP test vectors check this ([Errors and limits](./docs/api/README.md#errors-and-limits)).
-- **Liquid (experimental).** It supports confidential transactions, PSETs and blinded descriptors for the Liquid sidechain.
 - **What it is not.** It is not a Bitcoin node or a Bitcoin wallet application: there is no networking and no storage. In the pure-Python secp256k1 backend, how long signing or key derivation takes depends on the private key, so someone who can time it precisely could learn parts of the key (a timing side channel). Use the C module or `libsecp256k1`, which avoid this, wherever real keys are handled.
 
 Examples: see [`examples/`](./examples) folder.
@@ -175,8 +174,7 @@ Once your virtual environment is activated, run the CPython test suite using the
 pytest
 ```
 
-Tests of the `libsecp256k1` backend (the ctypes bindings, ECDH, Liquid and
-threading) skip when no library loads, and the rest of the suite runs on the
+Tests of the `libsecp256k1` backend (the ctypes bindings and ECDH) skip when no library loads, and the rest of the suite runs on the
 pure-Python backend. With `EMBIT_REQUIRE_BACKEND=1` they fail instead, so a run
 meant to test the library can't pass without it, as in the CI job that builds
 it (to build and install it, see [Building secp256k1 for `embit`](/secp256k1/README.md)):
@@ -195,30 +193,27 @@ EMBIT_REQUIRE_BACKEND=1 pytest -rs
 copying it into the tree or the system, link it under a temporary directory and
 put that directory on the loader path for the shell session.
 
-macOS (Apple silicon; use your `<os>_<arch>` name otherwise):
+#### macOS (Apple silicon; use your `<os>_<arch>` name otherwise):
 
 ```sh
-mkdir -p "$TMPDIR/embit-zkp"
-ln -sf "$PWD/secp256k1/build/libsecp256k1_darwin_arm64.dylib" "$TMPDIR/embit-zkp/libsecp256k1.dylib"
-export DYLD_LIBRARY_PATH="$TMPDIR/embit-zkp"
+mkdir -p "$TMPDIR/embit-secp"
+ln -sf "$PWD/secp256k1/build/libsecp256k1_darwin_arm64.dylib" "$TMPDIR/embit-secp/libsecp256k1.dylib"
+export DYLD_LIBRARY_PATH="$TMPDIR/embit-secp"
 ```
 
-Linux (use `LD_LIBRARY_PATH` and the `.so` file):
+#### Linux (use `LD_LIBRARY_PATH` and the `.so` file):
 
 ```sh
-mkdir -p "${TMPDIR:-/tmp}/embit-zkp"
-ln -sf "$PWD"/secp256k1/build/libsecp256k1_linux_*.so "${TMPDIR:-/tmp}/embit-zkp/libsecp256k1.so"
-export LD_LIBRARY_PATH="${TMPDIR:-/tmp}/embit-zkp"
+mkdir -p "${TMPDIR:-/tmp}/embit-secp"
+ln -sf "$PWD"/secp256k1/build/libsecp256k1_linux_*.so "${TMPDIR:-/tmp}/embit-secp/libsecp256k1.so"
+export LD_LIBRARY_PATH="${TMPDIR:-/tmp}/embit-secp"
 ```
 
-Check that the backend loads. It should print `True`:
+#### Check that the backend loads. It should print `True`:
 
 ```sh
-python -c "from embit.util import secp256k1 as s; print(hasattr(s, 'pedersen_blind_generator_blind_sum'))"
+python -c "from embit.util import secp256k1 as s; print(hasattr(s, '_secp'))"
 ```
-
-Without the library, `tests/test_pset.py::test_selfblind` skips: it blinds a
-PSET with `PSET.blind()`, which needs the secp256k1-zkp backend.
 
 The suite includes `tests/tests/test_fuzz.py`, which mutates the test fixtures
 and the official test vectors and checks that the parsers of untrusted input
@@ -288,21 +283,17 @@ instead:
 mpt ../hardening-notes/scratch/s8/mp_suite.py
 ```
 
-#### Run the integration tests (regtest Bitcoin Core and Elements):
+#### Run the integration tests (regtest Bitcoin Core):
 
-`tests/integration` signs PSBTs and PSETs with embit and has regtest nodes
-finalize and accept them. CI does not run it. It needs `bitcoind` and
-`elementsd` on `PATH`:
-
-- `bitcoind`: Bitcoin Core v29.5 with legacy-wallet support, built by
-  `bash hardening-notes/dep_build_bitcoind.sh`; see
-  [`hardening-notes/dep_bitcoind.md`](./hardening-notes/dep_bitcoind.md) for the version
-  history and the test changes it needed;
-- `elementsd`: the Elements 23.3.4 release binary; see
-  [`hardening-notes/dep_elementsd.md`](./hardening-notes/dep_elementsd.md).
+`tests/integration` signs PSBTs with embit and has a regtest node finalize
+and accept them. CI does not run it. It needs `bitcoind` on `PATH`: Bitcoin
+Core v29.5 with legacy-wallet support, built by
+`bash hardening-notes/dep_build_bitcoind.sh`; see
+[`hardening-notes/dep_bitcoind.md`](./hardening-notes/dep_bitcoind.md) for the version
+history and the test changes it needed.
 
 ```sh
-export PATH="$PWD/hardening-notes/embit-hardening/elements/elements-23.3.4/bin:$PWD/hardening-notes/embit-hardening/bitcoind/bin:$PATH"
+export PATH="$PWD/hardening-notes/embit-hardening/bitcoind/bin:$PATH"
 ```
 
 ```sh
@@ -310,13 +301,10 @@ export PATH="$PWD/hardening-notes/embit-hardening/elements/elements-23.3.4/bin:$
 ```
 
 ```
-Ran 5 tests
+Ran 3 tests
 ```
 
-`tests/test_psbt.py` passes against v29.5 (3 tests), and `tests/test_pset.py`
-against Elements 23.3.4 except `test_selfblind`. That test needs the
-secp256k1-zkp backend and skips without it; to run it, see
-[Point embit at a library built in the tree](#point-embit-at-a-library-built-in-the-tree).
+`tests/test_psbt.py` passes against v29.5.
 
 ### Build distributions and inspect their contents:
 

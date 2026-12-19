@@ -12,7 +12,6 @@ On CPython, ctypes lookup order is local `secp256k1/secp256k1-zkp/.libs`, then s
 - signing with custom SIGHASH flags
 - Descriptors and miniscript support ([API docs](./api/descriptor/README.md))
 - SLIP-39 Shamir Secret Sharing scheme (experimental, [API docs](./api/slip39.md))
-- Liquid network support (experimental, [API docs](./api/liquid/README.md))
 - Taproot support (in progress, experimental)
 
 ## Installation

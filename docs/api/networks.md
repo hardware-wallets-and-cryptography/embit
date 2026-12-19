@@ -32,8 +32,6 @@ Here is a list of keys for `NETWORKS['main']`:
 }
 ```
 
-> If you are using Liquid you should also check out [`liquid.networks`](./liquid/README.md) module.
-
 If you want to add any bitcoin-compatible altcoin (doge, litecoin, whatever) - just add a new network dict to `embit.networks.NETWORKS`.
 
 ## Examples
