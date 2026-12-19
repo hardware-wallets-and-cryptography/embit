@@ -25,6 +25,7 @@ from io import BytesIO
 from binascii import unhexlify
 from .test_psbt import _fee_attack_fixture
 from .test_psbt_versions import key_value
+from .vectors import psbts, section
 
 
 def _witness_only_fixture(types=("p2tr", "p2tr")):
@@ -120,9 +121,18 @@ DERIVED_ADDRESSES = [
     "bcrt1p5s4g6v365uu54hsz6cvkn4l45fds2p6nw55ucnskhaz3kars0x2qnpef89",
 ]
 
-# Test vector(s) from BIP-371:
-# Case: PSBT with one P2TR key only input with internal key and its derivation path (includes `PSBT_IN_TAP_BIP32_DERIVATION` and `PSBT_IN_TAP_INTERNAL_KEY`)
-TAPROOT_01 = "70736274ff010052020000000127744ababf3027fe0d6cf23a96eee2efb188ef52301954585883e69b6624b2420000000000ffffffff0148e6052a01000000160014768e1eeb4cf420866033f80aceff0f9720744969000000000001012b00f2052a010000002251205a2c2cf5b52cf31f83ad2e8da63ff03183ecd8f609c7510ae8a48e03910a07572116fe349064c98d6e2a853fa3c9b12bd8b304a19c195c60efa7ee2393046d3fa2321900772b2da75600008001000080000000800100000000000000011720fe349064c98d6e2a853fa3c9b12bd8b304a19c195c60efa7ee2393046d3fa232002202036b772a6db74d8753c98a827958de6c78ab3312109f37d3e0304484242ece73d818772b2da7540000800100008000000080000000000000000000"
+
+def bip371_valid(case):
+    """BIP371's valid PSBT of a case, from data/vectors, see its README.md."""
+    for name, raw, _ in psbts(section("bip-0371.mediawiki"))["valid"]:
+        if name == case:
+            return raw
+    raise ValueError(case)
+
+
+TAPROOT_01 = bip371_valid(
+    "PSBT with one P2TR key only input with internal key and its derivation path"
+)
 
 # Test vectors generated from master branch of Bitcoin Core
 KEY_A = HDKey.from_string(
@@ -284,7 +294,7 @@ class TaprootTest(TestCase):
     def test_taproot_internal_keyspend(self):
         """Should parse Taproot `PSBT_IN_TAP_BIP32_DERIVATION` field and populate
         `taproot_bip32_derivations` in each input."""
-        psbt_bytes = unhexlify(TAPROOT_01)
+        psbt_bytes = TAPROOT_01
         psbt_act = PSBT.parse(psbt_bytes)
         inp = psbt_act.inputs[0]
         self.assertTrue(inp.is_taproot)

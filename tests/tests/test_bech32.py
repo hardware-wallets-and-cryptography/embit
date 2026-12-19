@@ -19,11 +19,14 @@
 # THE SOFTWARE.
 
 
-"""Reference tests for segwit adresses"""
+"""Reference tests for segwit adresses. BIP173's and BIP350's test vectors
+are read from data/vectors, see its README.md."""
 
 import binascii
 import embit.bech32 as segwit_addr
 from unittest import TestCase
+
+from .vectors import bech32_lists, tt
 
 
 def segwit_scriptpubkey(witver, witprog):
@@ -31,41 +34,17 @@ def segwit_scriptpubkey(witver, witprog):
     return bytes([witver + 0x50 if witver else 0, len(witprog)] + witprog)
 
 
-VALID_CHECKSUM = [
-    "A12UEL5L",
-    "an83characterlonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1tt5tgs",
-    "abcdef1qpzry9x8gf2tvdw0s3jn54khce6mua7lmqqqxw",
-    "11qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqc8247j",
-    "split1checkupstagehandshakeupstreamerranterredcaperred2y9e3w",
-]
+def _version(script):
+    """The witness version of a valid address of a BIP, from "<tt>hex</tt>"."""
+    op = binascii.unhexlify(tt(script))[0]
+    return op - 0x50 if op else 0
 
-INVALID_CHECKSUM = [
-    " 1nwldj5",
-    "\x7f" + "1axkwrx",
-    "an84characterslonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1569pvx",
-    "pzry9x0s0muk",
-    "1pzry9x0s0muk",
-    "x1b4n0q5v",
-    "li1dgmt3",
-    "de1lg7wt\xff",
-]
 
-VALID_ADDRESS = [
-    [
-        "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
-        "0014751e76e8199196d454941c45d1b3a323f1433bd6",
-    ],
-    [
-        "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7",
-        "00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262",
-    ],
+# not in the BIPs
+EXTRA_VALID_ADDRESS = [
     [
         "bcrt1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqc8gma6",
         "512079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
-    ],
-    [
-        "tb1qqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesrxh6hy",
-        "0020000000c4a5cad46221b2a187905e5266362b99d5e91c6ce24d165dab93e86433",
     ],
     [
         "bcrt1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq3xueyj",
@@ -77,19 +56,33 @@ VALID_ADDRESS = [
     ],
 ]
 
-INVALID_ADDRESS = [
-    "tc1qw508d6qejxtdg4y5r3zarvary0c5xw7kg3g4ty",
-    "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5",
-    "BC13W508D6QEJXTDG4Y5R3ZARVARY0C5XW7KN40WF2",
-    "bc1rw5uspcuh",
-    "bc10w508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7kw5rljs90",
-    "BC1QR508D6QEJXTDG4Y5R3ZARVARYV98GJ9P",
-    "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sL5k7",
-    "bc1zw508d6qejxtdg4y5r3zarvaryvqyzf3du",
-    "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3pjxtptv",
-    "bc1gmk9yu",
-    "bc1pw2knldczhudzzydsns4lree0fafdfn4j4nw0e5xx82lhpfvuxmtqwl4cdu",  # should use bech32m, but uses bech32
+EXTRA_INVALID_ADDRESS = [
+    # should use bech32m, but uses bech32
+    "bc1pw2knldczhudzzydsns4lree0fafdfn4j4nw0e5xx82lhpfvuxmtqwl4cdu",
 ]
+
+
+def bech32_vectors():
+    """BIP173's and BIP350's strings and addresses, with the ones above:
+    valid checksums, invalid checksums, valid addresses with their
+    scriptPubKeys in hex, invalid addresses. Read in the tests, so that
+    MicroPython frees them after each one."""
+    bip173 = bech32_lists("bip-0173.mediawiki")
+    bip350 = bech32_lists("bip-0350.mediawiki")
+    valid_checksum = [s for s, _ in bip173["valid"] + bip350["valid"]]
+    invalid_checksum = [s for s, _ in bip173["invalid"] + bip350["invalid"]]
+    # BIP350 makes BIP173's addresses of witness version 1+ invalid
+    valid_address = [
+        [a, tt(s)] for a, s in bip173["valid addresses"] if not _version(s)
+    ]
+    valid_address += [[a, tt(s)] for a, s in bip350["valid addresses"]]
+    valid_address += EXTRA_VALID_ADDRESS
+    invalid_address = [a for a, _ in bip173["invalid addresses"]]
+    invalid_address += [a for a, _ in bip350["invalid addresses"]]
+    invalid_address += [a for a, s in bip173["valid addresses"] if _version(s)]
+    invalid_address += EXTRA_INVALID_ADDRESS
+    return valid_checksum, invalid_checksum, valid_address, invalid_address
+
 
 INVALID_ADDRESS_ENC = [
     ("BC", 0, 20),
@@ -103,9 +96,13 @@ INVALID_ADDRESS_ENC = [
 class Bech32Test(TestCase):
     """Unit test class for segwit addressess."""
 
+    def test_every_vector_is_read(self):
+        lists = bech32_vectors()
+        self.assertEqual([len(v) for v in lists], [14, 26, 3 + 8 + 3, 10 + 15 + 3 + 1])
+
     def test_valid_checksum(self):
         """Test checksum creation and validation."""
-        for test in VALID_CHECKSUM:
+        for test in bech32_vectors()[0]:
             enc, hrp, _ = segwit_addr.bech32_decode(test)
             self.assertIsNotNone(hrp)
             pos = test.rfind("1")
@@ -115,13 +112,13 @@ class Bech32Test(TestCase):
 
     def test_invalid_checksum(self):
         """Test validation of invalid checksums."""
-        for test in INVALID_CHECKSUM:
+        for test in bech32_vectors()[1]:
             enc, hrp, _ = segwit_addr.bech32_decode(test)
             self.assertIsNone(hrp)
 
     def test_valid_address(self):
         """Test whether valid addresses decode to the correct output."""
-        for address, hexscript in VALID_ADDRESS:
+        for address, hexscript in bech32_vectors()[2]:
             hrp = address.split("1")[0].lower()
             witver, witprog = segwit_addr.decode(hrp, address)
             self.assertIsNotNone(witver)
@@ -132,7 +129,7 @@ class Bech32Test(TestCase):
 
     def test_invalid_address(self):
         """Test whether invalid addresses fail to decode."""
-        for test in INVALID_ADDRESS:
+        for test in bech32_vectors()[3]:
             witver, _ = segwit_addr.decode("bc", test)
             self.assertIsNone(witver)
             witver, _ = segwit_addr.decode("tb", test)

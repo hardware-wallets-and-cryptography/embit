@@ -4,6 +4,19 @@ A minimal Bitcoin library for MicroPython and CPython 3.10+, focused on embedded
 
 Designed to stay small enough for a microcontroller and easy to audit.
 
+## What embit is for
+
+- **The signing core of hardware wallets.** embit runs inside air-gapped signers such as [Specter DIY](https://github.com/cryptoadvance/specter-diy) (MicroPython on an STM32F469 board). It holds the seed and treats everything from the host as untrusted.
+- **One codebase, two runtimes.** The same pure-Python code runs on MicroPython and on CPython 3.10+, so wallets and desktop tools share one implementation. It has no runtime dependencies.
+- **Keys and backups.** It handles BIP39 mnemonics (including non-English wordlists), BIP32 extended keys, SLIP39 Shamir shares and WIF private keys.
+- **Scripts and addresses.** It covers legacy, SegWit and Taproot outputs, output descriptors and miniscript, and bech32, bech32m and base58 encodings.
+- **Transactions and PSBTs.** It parses, builds and signs raw transactions and PSBTs (BIP174, BIP370, BIP371), with legacy, SegWit and Taproot sighashes. `PSBTView` streams a PSBT, for example from an SD card, without loading it into RAM.
+- **Fee safety.** Previous transactions are verified before a fee is approved or an input is signed ([docs/api/psbt.md](./docs/api/psbt.md)).
+- **Signatures.** ECDSA and BIP340 Schnorr signatures use secp256k1 through a C module on MicroPython, `libsecp256k1` through ctypes on CPython, or a slower pure-Python fallback.
+- **Robust parsing.** Malformed input raises only `EmbitError` or `ValueError`, within named size and depth limits. Fuzzing and the official BIP test vectors check this ([Errors and limits](./docs/api/README.md#errors-and-limits)).
+- **Liquid (experimental).** It supports confidential transactions, PSETs and blinded descriptors for the Liquid sidechain.
+- **What it is not.** It is not a Bitcoin node or a Bitcoin wallet application: there is no networking and no storage. In the pure-Python secp256k1 backend, how long signing or key derivation takes depends on the private key, so someone who can time it precisely could learn parts of the key (a timing side channel). Use the C module or `libsecp256k1`, which avoid this, wherever real keys are handled.
+
 Examples: see [`examples/`](./examples) folder.
 
 Documentation: [docs/README.md](./docs/README.md)

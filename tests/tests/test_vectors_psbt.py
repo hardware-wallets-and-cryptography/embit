@@ -12,9 +12,6 @@ have them all (docs/api/psbt.md). embit has no combiner, finalizer or
 extractor, so those roles' PSBTs are only parsed.
 """
 
-import os
-import re
-from binascii import a2b_base64
 from io import BytesIO
 from unittest import TestCase
 
@@ -24,75 +21,17 @@ from embit.bip32 import HDKey
 from embit.psbt import PSBT, PSBTError
 from embit.psbtview import PSBTView
 
-VECTORS = os.path.join(os.path.dirname(__file__), "data", "vectors", "bitcoin-bips")
+from .vectors import psbt_root, psbt_signers, psbts, section
 
-LISTS = (
-    ("The following are invalid PSBTs", "invalid"),
-    ("The following are valid PSBTs", "valid"),
-    ("Fails Signer checks", "signer checks"),
-    ("The private keys in the tests below", "roles"),
-    ("The following tests are the timelock", "lock times"),
-)
-LOCK_TIME = re.compile(
-    r"The timelock for the following PSBTs "
-    r"(?:should be computed to be (\d+)|cannot be computed)"
-)
-BASE64 = re.compile(r"\*\* Base64 String: <pre>([A-Za-z0-9+/=]+)</pre>")
 # BIP370: "If omitted, the sequence number is assumed to be the final sequence
 # number (0xffffffff)." PSBT writes it out.
 FINAL_SEQUENCE = (b"\x10", b"\xff\xff\xff\xff")
 
-
-def vector_section(name):
-    """The test vectors section of a BIP's text."""
-    with open(os.path.join(VECTORS, name), encoding="utf-8") as f:
-        text = f.read()
-    return re.split(r"\n==(?!=)", text.split("==Test Vectors==", 1)[1])[0]
-
-
-def load_psbts(text):
-    """Each list of PSBTs, as (case, PSBT, lock time) items. The lock time is
-    what BIP370's lock time tests expect, None if it can't be computed."""
-    lists, current, case, lock_time = {}, None, None, None
-    for line in text.splitlines():
-        for lead, key in LISTS:
-            if line.startswith(lead):
-                current = lists.setdefault(key, [])
-        match = LOCK_TIME.match(line)
-        if match:
-            lock_time = int(match.group(1)) if match.group(1) else None
-        match = re.match(r"\* Case: (.*)", line)
-        if match:
-            case = match.group(1)
-        match = BASE64.match(line)
-        if match:
-            current.append((case, a2b_base64(match.group(1)), lock_time))
-            case = None
-    return lists
-
-
-def load_signers(text):
-    """BIP174's signer tests, as (WIF keys, PSBT to sign, expected PSBT)."""
-    signers, unsigned = [], None
-    roles = text.split("The private keys in the tests below", 1)[1]
-    for block in re.split(r"\n\n(?=Given |An |A )", roles):
-        psbts = [a2b_base64(m.group(1)) for m in BASE64.finditer(block)]
-        keys = re.findall(r"<tt>(c\w{51})</tt>", block)
-        if block.startswith("An updater which adds SIGHASH_ALL"):
-            unsigned = psbts[0]
-        elif keys:
-            signers.append((keys, unsigned, psbts[0]))
-    return signers
-
-
-BIP174_TEXT = vector_section("bip-0174.mediawiki")
-BIP174 = load_psbts(BIP174_TEXT)
-BIP370 = load_psbts(vector_section("bip-0370.mediawiki"))
-BIP371 = load_psbts(vector_section("bip-0371.mediawiki"))
-SIGNERS = load_signers(BIP174_TEXT)
-ROOT = HDKey.from_string(
-    re.search(r"Extended Private Key: <pre>(\w+)</pre>", BIP174_TEXT).group(1)
-)
+BIP174 = psbts(section("bip-0174.mediawiki"))
+BIP370 = psbts(section("bip-0370.mediawiki"))
+BIP371 = psbts(section("bip-0371.mediawiki"))
+SIGNERS = psbt_signers(section("bip-0174.mediawiki"))
+ROOT = HDKey.from_string(psbt_root(section("bip-0174.mediawiki")))
 
 
 def vectors(*kinds):

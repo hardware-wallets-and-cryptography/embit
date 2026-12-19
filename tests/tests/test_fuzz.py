@@ -41,10 +41,7 @@ from embit.slip39 import Share, ShareSet, rs1024_create_checksum
 from embit.wordlists.slip39 import SLIP39_WORDS
 from embit.transaction import Transaction, TransactionInput, TransactionOutput
 
-from .test_bech32 import VALID_ADDRESS, VALID_CHECKSUM
-from .test_bip32 import DERIVE_VECTORS, FROM_BASE58_ERROR_VECTORS
-from .test_bip39 import VECTORS as BIP39_VECTORS
-from .test_psbt import INVALID_VECTORS as PSBT_INVALID, VALID_VECTORS as PSBT_VALID
+from .test_bech32 import bech32_vectors
 from .test_psbtview import PSBTS
 from .test_psetview import PSETS
 from .test_taproot import (
@@ -59,13 +56,17 @@ from .test_taptree import ADDRESSES, DESCS, PUBKEYS, TPRVS, TPUBS
 from .test_threading import B64PSET, BLINDED, REBLINDED, UNBLINDED
 from .test_vectors_bech32 import BIP173, BIP350
 from .test_vectors_descriptor import VECTORS_BY_BIP
-from .test_vectors_psbt import LISTS as PSBT_LISTS, ROOT as BIP174_ROOT
+from .test_vectors_psbt import ROOT as BIP174_ROOT
 from .test_vectors_psbt import vectors as psbt_vectors
 from .test_vectors_schnorr import BIP340
-from .test_vectors_slip39 import SLIP39
 from .test_vectors_taproot import BIP341
 from .test_vectors_transaction import load_json
+from . import vectors as upstream
 
+DERIVE_VECTORS, FROM_BASE58_ERROR_VECTORS = upstream.bip32()
+BIP39_VECTORS = upstream.bip39()
+SLIP39 = upstream.slip39()
+VALID_CHECKSUM, _, VALID_ADDRESS, _ = bech32_vectors()
 ITERS = int(os.environ.get("EMBIT_FUZZ_ITERS", "3000"))
 SEED = int(os.environ.get("EMBIT_FUZZ_SEED", "0"))
 MAX_SECONDS = 1.0
@@ -313,10 +314,9 @@ def _parsed_psbts():
 
 def _psbt_bytes(v2=True):
     raws = [a2b_base64(s) for s in PSBTS + TAP_PSBTS + [B64PSBT, B64SIGNED]]
-    raws += [a2b_base64(TAPTREE_PSBT), unhexlify(TAPROOT_01)]
-    raws += [unhexlify(s) for s in PSBT_VALID + PSBT_INVALID]
+    raws += [a2b_base64(TAPTREE_PSBT), TAPROOT_01]
     # every PSBT of BIP174, BIP370 and BIP371, invalid ones included
-    for _, raw in psbt_vectors(*[kind for _, kind in PSBT_LISTS]):
+    for _, raw in psbt_vectors(*[kind for _, kind in upstream.PSBT_LISTS]):
         if raw not in raws:
             raws.append(raw)
     if not v2:
@@ -390,7 +390,7 @@ def _tx_parts(attr):
 
 
 def _xkeys():
-    keys = [v[2] for v in DERIVE_VECTORS] + [v[3] for v in DERIVE_VECTORS]
+    keys = [v[3] for v in DERIVE_VECTORS] + [v[2] for v in DERIVE_VECTORS]
     keys += [v[0] for v in FROM_BASE58_ERROR_VECTORS] + TPUBS + TPRVS
     keys += [v[3] for v in BIP39_VECTORS]
     # BIP174's master key and the master keys of the SLIP-0039 vectors
