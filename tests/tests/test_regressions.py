@@ -11,7 +11,11 @@ from embit import base58, bech32, ec
 from embit.base import EmbitBase, EmbitError
 from embit.bip32 import HARDENED_INDEX, HDError, HDKey, detect_version, parse_path
 from embit.descriptor import Descriptor
+from embit.descriptor.arguments import AllowedDerivation, Key, Number, Raw
+from embit.descriptor.checksum import add_checksum, checksum
 from embit.descriptor.errors import DescriptorError, MiniscriptError
+from embit.descriptor.miniscript import Miniscript
+from embit.descriptor.taptree import TapLeaf, TapTree
 from embit.networks import NETWORKS
 from embit.script import Witness, p2wpkh
 from embit.script import address_to_scriptpubkey
@@ -371,6 +375,27 @@ class RegressionTest(TestCase):
             with self.assertRaises(DescriptorError):
                 Descriptor.from_string(template % thresh(98))
 
+    def test_descriptor_checksum(self):
+        """BIP380: whatever followed '#' was ignored, so a descriptor changed
+        after its checksum was computed still parsed."""
+        desc = "wpkh(%s/0/*)" % XPUB
+        good = add_checksum(desc)
+        for s in (desc, good):
+            self.assertEqual(str(Descriptor.from_string(s)), desc)
+        payload, check = good.split("#")
+        changed = payload.replace("/0/*", "/1/*")
+        for bad in (
+            changed + "#" + check,
+            payload + "#" + checksum(changed),
+            payload + "#" + check.upper(),
+            payload + "#" + check[:7],
+            payload + "#" + check + "q",
+            payload + "#",
+            good + "#" + check,
+        ):
+            with self.assertRaises(DescriptorError):
+                Descriptor.from_string(bad)
+
     def test_detect_version_of_an_empty_path(self):
         """TypeError from detect_version() for an empty path without a network."""
         # nothing to detect: the default version of the main network, which
@@ -414,3 +439,49 @@ class RegressionTest(TestCase):
         self.assertEqual(hash(Witness()), hash(Witness([])))
         self.assertEqual(len(set([a, b, Witness()])), 2)
         self.assertEqual({a: 1}[b], 1)
+
+    def test_descriptor_objects_compare_and_hash(self):
+        """DescriptorBase.serialize() and to_string() called write_to(), which
+        no descriptor class has: ==, hash() and serialize() raised
+        NotImplementedError for descriptors, miniscript, Taproot trees and
+        numbers, to_string() did for the last three, and TapLeaf.to_string()
+        raised UnicodeDecodeError. Their string form is what they serialize
+        and compare now, as the DescriptorBase docstring says."""
+        pub = hexlify(ec.PrivateKey(b"\x01" * 32).get_public_key().sec()).decode()
+        other = hexlify(ec.PrivateKey(b"\x02" * 32).get_public_key().sec()).decode()
+        for cls, text, different in (
+            (Descriptor, "wsh(pk(%s))" % pub, "wsh(pk(%s))" % other),
+            (
+                Descriptor,
+                "tr(%s,{pk(%s),pk(%s)})" % (pub, pub, other),
+                "tr(%s,{pk(%s),pk(%s)})" % (pub, other, pub),
+            ),
+            (
+                Miniscript,
+                "and_v(v:pk(%s),older(10))" % pub,
+                "and_v(v:pk(%s),older(11))" % pub,
+            ),
+            (
+                TapTree,
+                "{pk(%s),pk(%s)}" % (pub, other),
+                "{pk(%s),pk(%s)}" % (other, pub),
+            ),
+            (TapLeaf, "pk(%s)" % pub, "pk(%s)" % other),
+            (Number, "5", "6"),
+            (Raw, "ab" * 32, "cd" * 32),
+        ):
+            a, b, c = (cls.from_string(s) for s in (text, text, different))
+            self.assertEqual(a.to_string(), text)
+            self.assertEqual(str(a), text)
+            self.assertTrue(a == b)
+            self.assertFalse(a != b)
+            self.assertFalse(a == c)
+            self.assertEqual(hash(a), hash(b))
+            self.assertEqual(len({a, b, c}), 2)
+            # a leaf still serializes to its version and script: 0xc0, then
+            # <32-byte x-only key> OP_CHECKSIG with its length (BIP341, BIP342)
+            if cls is TapLeaf:
+                xonly = unhexlify(pub)[1:]
+                self.assertEqual(a.serialize(), b"\xc0\x22\x20" + xonly + b"\xac")
+            else:
+                self.assertEqual(a.serialize(), text.encode())

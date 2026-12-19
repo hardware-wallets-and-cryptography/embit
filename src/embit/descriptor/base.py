@@ -1,4 +1,3 @@
-from io import BytesIO
 from ..base import EmbitBase
 
 
@@ -14,9 +13,8 @@ class DescriptorBase(EmbitBase):
         return cls.parse(s.encode(), *args, **kwargs)
 
     def serialize(self, *args, **kwargs) -> bytes:
-        stream = BytesIO()
-        self.write_to(stream)
-        return stream.getvalue()
+        return self.to_string().encode()
 
     def to_string(self, *args, **kwargs) -> str:
-        return self.serialize().decode()
+        # every subclass defines __str__ or to_string(); none has write_to()
+        return str(self)
