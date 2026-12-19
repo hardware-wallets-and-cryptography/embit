@@ -12,6 +12,7 @@ from embit.base import EmbitBase, EmbitError
 from embit.bip32 import HARDENED_INDEX, HDError, HDKey, detect_version, parse_path
 from embit.descriptor import Descriptor
 from embit.networks import NETWORKS
+from embit.script import Witness, p2wpkh
 from embit.script import address_to_scriptpubkey
 
 XPUB = (
@@ -142,3 +143,15 @@ class RegressionTest(TestCase):
             self.assertEqual(ec.PrivateKey.from_wif(wif).wif(), wif)
             desc = "wpkh(%s)" % wif
             self.assertEqual(Descriptor.from_string(desc).to_string(), desc)
+
+    def test_witness_is_hashable(self):
+        """Witness.__hash__ hashed its list of items, so hash() of any witness
+        raised TypeError, although equal witnesses compare equal."""
+        a = Witness([b"", b"\x01" * 72, b"\x02" * 33])
+        b = Witness.parse(a.serialize())
+        self.assertFalse(a is b)
+        self.assertEqual(a, b)
+        self.assertEqual(hash(a), hash(b))
+        self.assertEqual(hash(Witness()), hash(Witness([])))
+        self.assertEqual(len(set([a, b, Witness()])), 2)
+        self.assertEqual({a: 1}[b], 1)
