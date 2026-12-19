@@ -360,6 +360,20 @@ class RegressionTest(TestCase):
         with self.assertRaises(KeyboardInterrupt):
             repr(Broken(KeyboardInterrupt()))
 
+    def test_generate_privkey_uses_os_randomness(self):
+        """D10: the pure-Python key generator drew keys from `random`."""
+        from embit import misc
+        from embit.util import key
+
+        urandom = misc.urandom
+        misc.urandom = lambda n: b"\x01" * n
+        try:
+            secret = key.generate_privkey()
+        finally:
+            misc.urandom = urandom
+        self.assertEqual(secret, b"\x01" * 31 + b"\x02")
+        self.assertTrue(key.generate_privkey() != key.generate_privkey())
+
     def test_miniscript_numbers(self):
         """An empty number was read as 0, so tr(K,older()) parsed as older(0);
         out-of-range numbers parsed and only some were rejected later."""
