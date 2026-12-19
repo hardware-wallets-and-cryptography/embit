@@ -988,7 +988,7 @@ class PSBT(EmbitBase):
         return all([inp.is_verified for inp in self.inputs])
 
     def verify(self, ignore_missing=False):
-        for i, inp in enumerate(self.inputs):
+        for inp in self.inputs:
             inp.verify(ignore_missing)
         return self.is_verified
 
@@ -1309,7 +1309,7 @@ class PSBT(EmbitBase):
         # negate if necessary
         pub = ec.PublicKey.from_xonly(key.xonly())
         # iterate over leafs and sign
-        for ctrl, sc in inp.taproot_scripts.items():
+        for sc in inp.taproot_scripts.values():
             if pub.xonly() not in sc:
                 continue
             leaf_version = sc[-1]
@@ -1459,7 +1459,7 @@ class PSBT(EmbitBase):
                     verify_utxos=False,
                 )
                 # sign with all derived keys
-                for prv, pub in derived_keypairs:
+                for prv, _pub in derived_keypairs:
                     counter += self.sign_input_with_tapkey(
                         prv,
                         i,

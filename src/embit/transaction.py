@@ -116,7 +116,8 @@ class Transaction(EmbitBase):
 
     @classmethod
     def read_vout(cls, stream, idx):
-        """Returns a tuple TransactionOutput, tx_hash without storing the whole tx in memory"""
+        """Returns a tuple TransactionOutput, tx_hash without storing the whole tx
+        in memory"""
         h = hashlib.sha256()
         h.update(_read_exact(stream, 4))
         num_vin = compact.read_size(stream)
@@ -128,7 +129,7 @@ class Transaction(EmbitBase):
                 raise TransactionError("Invalid segwit marker")
             num_vin = compact.read_size(stream)
         h.update(compact.to_bytes(num_vin))
-        for i in range(num_vin):
+        for _ in range(num_vin):
             txin = TransactionInput.read_from(stream)
             h.update(txin.serialize())
         num_vout = compact.read_size(stream)
@@ -166,11 +167,11 @@ class Transaction(EmbitBase):
                 raise TransactionError("Invalid segwit marker")
             num_vin = compact.read_size(stream)
         vin = []
-        for i in range(num_vin):
+        for _ in range(num_vin):
             vin.append(TransactionInput.read_from(stream))
         num_vout = compact.read_size(stream)
         vout = []
-        for i in range(num_vout):
+        for _ in range(num_vout):
             vout.append(TransactionOutput.read_from(stream))
         if is_segwit:
             for inp in vin:
@@ -303,7 +304,7 @@ class Transaction(EmbitBase):
         h.update(script_pubkey.serialize())
         h.update(int(value).to_bytes(8, "little"))
         h.update(inp.sequence.to_bytes(4, "little"))
-        if not (sh in [SIGHASH.NONE, SIGHASH.SINGLE]):
+        if sh not in [SIGHASH.NONE, SIGHASH.SINGLE]:
             h.update(hashlib.sha256(self.hash_outputs()).digest())
         elif sh == SIGHASH.SINGLE and input_index < len(self.vout):
             h.update(
@@ -349,7 +350,7 @@ class Transaction(EmbitBase):
             # Bitcoin Core blanks them as CTxOut(): value -1, empty script
             empty = TransactionOutput(0xFFFFFFFFFFFFFFFF, Script(b"")).serialize()
             # this way we commit to input index
-            for i in range(input_index):
+            for _ in range(input_index):
                 h.update(empty)
             # last is ours
             h.update(self.vout[input_index].serialize())

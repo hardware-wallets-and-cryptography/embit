@@ -1,6 +1,7 @@
 """
 This is a fallback option if the library can't do ctypes bindings to secp256k1 library.
-Mimics the micropython bindings and internal representation of data structs in secp256k1.
+Mimics the micropython bindings and internal representation of data structs in
+secp256k1.
 """
 
 from . import key as _key

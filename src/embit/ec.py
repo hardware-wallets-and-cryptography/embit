@@ -57,7 +57,7 @@ class PublicKey(EmbitKey):
         try:
             point = secp256k1.ec_pubkey_parse(b)
         except Exception as e:
-            raise ECError(str(e))
+            raise ECError(str(e)) from None
         compressed = b[0] != 0x04
         return cls(point, compressed)
 

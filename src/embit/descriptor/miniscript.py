@@ -154,7 +154,7 @@ class Miniscript(DescriptorBase):
             size = _ScriptSize()
         args = []
         if cls.NARGS is None:
-            if type(cls.ARGCLS) == tuple:
+            if isinstance(cls.ARGCLS, tuple):
                 firstcls, nextcls = cls.ARGCLS
             else:
                 firstcls, nextcls = cls.ARGCLS, cls.ARGCLS

@@ -41,7 +41,7 @@ def checksum(desc: str) -> str:
             clscount = 0
     if clscount > 0:
         c = polymod(c, cls)
-    for j in range(0, 8):
+    for _ in range(0, 8):
         c = polymod(c, 0)
     c ^= 1
 

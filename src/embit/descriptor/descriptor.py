@@ -238,7 +238,7 @@ class Descriptor(DescriptorBase):
         # quick check of script_pubkey type
         if psbt_scope.script_pubkey.script_type() != self.scriptpubkey_type():
             return False
-        for pub, der in psbt_scope.bip32_derivations.items():
+        for der in psbt_scope.bip32_derivations.values():
             # check of the fingerprints
             for k in self.keys:
                 if not k.is_extended:
@@ -249,7 +249,7 @@ class Descriptor(DescriptorBase):
                     sc = self.derive(idx, branch_index=branch_idx).script_pubkey()
                     # if derivation is found but scriptpubkey doesn't match - fail
                     return sc == psbt_scope.script_pubkey
-        for pub, (leafs, der) in psbt_scope.taproot_bip32_derivations.items():
+        for _leafs, der in psbt_scope.taproot_bip32_derivations.values():
             # check of the fingerprints
             for k in self.keys:
                 if not k.is_extended:
