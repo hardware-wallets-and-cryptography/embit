@@ -166,7 +166,7 @@ jobs:
         run: pytest -q -rs --cov-append tests/tests/test_vectors_*.py
 
       - name: Coverage of the ctypes backend
-        run: coverage report --include="*/util/ctypes_secp256k1.py" --fail-under=75
+        run: coverage report --include="*/util/ctypes_secp256k1.py" --fail-under=81
 
   package:
     name: Build and verify artifacts
