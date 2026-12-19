@@ -48,7 +48,7 @@ from .transaction import (
 
 
 def _read_global_value(stream, key):
-    value_len = compact.read_from(stream)
+    value_len = compact.read_size(stream)
     if key in _GLOBAL_FIXED_VALUE_LENGTHS:
         if value_len != _GLOBAL_FIXED_VALUE_LENGTHS[key]:
             raise PSBTError("Invalid global field length")
@@ -162,7 +162,7 @@ class GlobalTransactionView:
     def num_vin(self):
         if self._num_vin is None:
             self.stream.seek(self.offset + self.NUM_VIN_OFFSET)
-            self._num_vin = compact.read_from(self.stream)
+            self._num_vin = compact.read_size(self.stream)
             self._vin0_offset = self.stream.tell()
         return self._num_vin
 
@@ -172,7 +172,7 @@ class GlobalTransactionView:
             self._check_inputs()
             # version, n_vin, n_vin * len(vin)
             self.stream.seek(self.vin0_offset + self.LEN_VIN * self.num_vin)
-            self._num_vout = compact.read_from(self.stream)
+            self._num_vout = compact.read_size(self.stream)
             self._vout0_offset = self.stream.tell()
         return self._num_vout
 
@@ -223,8 +223,8 @@ class GlobalTransactionView:
     def _skip_output(self):
         """Seeks over one output"""
         self.stream.seek(8, 1)
-        l = compact.read_from(self.stream)
-        self.stream.seek(l, 1)
+        size = compact.read_size(self.stream)
+        self.stream.seek(size, 1)
 
     def vout(self, i):
         if i < 0 or i >= self.num_vout:
@@ -335,7 +335,7 @@ class PSBTView:
                     raise PSBTError("Global transaction with version 2 PSBT")
                 if b"\x04" in global_fields or b"\x05" in global_fields:
                     raise PSBTError("Invalid global transaction")
-                tx_len = compact.read_from(stream)
+                tx_len = compact.read_size(stream)
                 cur += len(compact.to_bytes(tx_len))
                 tx_offset = cur
                 tx = cls.TX_CLS(stream, tx_offset, tx_len)

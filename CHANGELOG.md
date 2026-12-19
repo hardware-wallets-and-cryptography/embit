@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] – 2026-12-00
 
+### Added
+
+- `compact.MAX_SIZE` (`0x02000000`, as in Bitcoin Core) and
+  `compact.read_size()`, which reads a length or count and checks it against
+  `MAX_SIZE`.
+
+### Changed
+- `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
+  of `RuntimeError` on truncated input, and reject integers that are not in
+  their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's
+  `ReadCompactSize()` does. Transactions, scripts and PSBTs using such
+  lengths or counts are now rejected.
+- Lengths and counts above `compact.MAX_SIZE` in scripts, witnesses,
+  transactions, PSBT keys and values and `PSBTView` raise
+  `ValueError` before anything is read for them. They used to raise
+  `OverflowError` or request the declared length from the stream.
+
 ### Removed
 
 - Liquid support: embit is Bitcoin-only. The `embit.liquid` package and all

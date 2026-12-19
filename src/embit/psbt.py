@@ -79,9 +79,8 @@ def _validate_global_fields(version, has_tx, fields):
         if key in fields:
             try:
                 count = compact.from_bytes(fields[key])
-            except (ValueError, RuntimeError):
-                count = None
-            if count is None or compact.to_bytes(count) != fields[key]:
+            except ValueError:
+                raise PSBTError("Invalid global count") from None
                 raise PSBTError("Invalid global count")
 
 
@@ -90,17 +89,17 @@ def ser_string(stream, s: bytes) -> int:
 
 
 def read_string(stream) -> bytes:
-    l = compact.read_from(stream)
-    s = stream.read(l)
-    if len(s) != l:
-        raise PSBTError("Failed to read %d bytes" % l)
+    size = compact.read_size(stream)
+    s = stream.read(size)  # type: bytes
+    if len(s) != size:
+        raise PSBTError("Failed to read %d bytes" % size)
     return s
 
 
 def skip_string(stream) -> int:
-    l = compact.read_from(stream)
-    stream.seek(l, 1)
-    return len(compact.to_bytes(l)) + l
+    size = compact.read_size(stream)
+    stream.seek(size, 1)
+    return len(compact.to_bytes(size)) + size
 
 
 class DerivationPath(EmbitBase):
@@ -331,7 +330,7 @@ class InputScope(PSBTScope):
             elif self.non_witness_utxo is not None:
                 raise PSBTError("Duplicated utxo value")
             else:
-                length = compact.read_from(stream)
+                length = compact.read_size(stream)
                 value_stream = _BoundedReader(stream, length)
                 # we verified and saved utxo
                 if self.compress and self.txid and self.vout is not None:
