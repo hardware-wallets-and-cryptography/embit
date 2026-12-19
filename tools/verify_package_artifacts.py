@@ -17,7 +17,6 @@ from packaging.markers import Marker
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 
-
 FORBIDDEN_SUFFIXES = (
     ".pth",
     "sitecustomize.py",
@@ -30,9 +29,7 @@ FORBIDDEN_SUFFIXES = (
     ".egg",
 )
 
-FORBIDDEN_SUBSTRINGS = (
-    "util/prebuilt/",
-)
+FORBIDDEN_SUBSTRINGS = ("util/prebuilt/",)
 
 
 @dataclass(frozen=True)
@@ -74,9 +71,7 @@ def parse_requirement(requirement: str) -> Requirement:
 
 def normalized_requirement(requirement: str | Requirement) -> str:
     parsed = (
-        parse_requirement(requirement)
-        if isinstance(requirement, str)
-        else requirement
+        parse_requirement(requirement) if isinstance(requirement, str) else requirement
     )
     normalized = canonicalize_name(parsed.name)
     if parsed.extras:
