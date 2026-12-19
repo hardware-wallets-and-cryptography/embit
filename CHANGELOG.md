@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `HDKey.parse()`, `read_from()`, `from_base58()` and `from_string()` raise
   `HDError` for an extended key shorter than 78 bytes. They used to raise
   `IndexError`, or `ECError` when only part of the key was missing.
+- `bip32.parse_path()` (and `HDKey.derive()` with a string path, descriptor
+  key origins) raises `HDError` for an empty element such as `m//1`, which
+  raised `IndexError`, and for indexes outside `[0, 2^32)` or hardened
+  indexes outside `[0, 2^31)`. Those parsed before and failed on derivation
+  with `OverflowError`; `-1h` was read as the non-hardened index `2^31 - 1`.
 - `slip39.Share.parse()` raises `ValueError` instead of `SyntaxError` for
   non-zero padding bits, and `ValueError` for shares shorter than 20 words
   (which raised `IndexError`) or with more than 8 bits of padding (which were
@@ -44,6 +49,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `HDKey.child()` and `derive()` raise `HDError` before deriving past depth
   255, which raised `ValueError` from the depth byte after the child key was
   computed, and for a negative index, which raised `OverflowError`.
+- Descriptors raise `DescriptorError` for an empty derivation index such as
+  `xpub.../0//1` or `<0;;1>`, which raised `IndexError`.
+- Derivation indexes must be ASCII decimal digits, as BIP32 paths and BIP380
+  key expressions are written. `bip32.parse_path()` (and `HDKey.derive()`
+  with a string path, descriptor key origins) raises `HDError`, and descriptor
+  derivations after a key raise `ArgumentError`, for anything else. Python's
+  `int()` let `-0`, `+5`, ` 5`, `1_0` and non-ASCII digits through (BIP380
+  lists `[deadbeef/-0/-0/-0]` as invalid), and raised `ValueError` for other
+  non-numbers such as `*h`. Descriptor key origins with a trailing `/`, also
+  invalid in BIP380, raise `ArgumentError`.
+- `tr()` descriptors whose multipath keys have different numbers of branches,
+  such as `<0;1>` and `<2;3;4>`, raise `DescriptorError`, as BIP389 requires.
+  They parsed and failed only when the extra branch was derived. Keys without
+  a multipath specifier still combine with any length.
+- Segwit descriptors (`wpkh()`, `wsh()`, `tr()` and their Taproot leaves)
+  raise `DescriptorError` for uncompressed public keys and uncompressed WIF
+  private keys, as BIP382 and BIP386 require. They produced outputs that can't
+  be spent under standard policy. `pkh()` and `sh()` still take them.
 - `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
   of `RuntimeError` on truncated input, and reject integers that are not in
   their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's
@@ -104,6 +127,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   coordinate, which the SLIP-0039 reference implementation accepts.
 - `script.address_to_scriptpubkey()` accepts all-uppercase bech32 and bech32m
   addresses, which BIP173 allows and which were rejected with `EmbitError`.
+- `Descriptor.script_pubkey()`, `address()`, `witness_script()` and
+  `redeem_script()` ignored a fixed derivation path after an extended key, so
+  `wpkh(xpub/0/5)` gave the address of the xpub itself (BIP380 key
+  expressions; the BIP381-387 test vectors with such keys failed). The path
+  is applied now. Ranged descriptors (with `*` or `<a;b>`) are unchanged and
+  still need `derive()`.
 - `bip32.detect_version()` raised `TypeError` for an empty path (`"m"` or
   `[]`) unless a network was given, because it looked the version up in the
   `network` argument instead of the detected network. It now returns the

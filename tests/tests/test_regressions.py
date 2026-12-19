@@ -11,6 +11,7 @@ from embit import base58, bech32, ec
 from embit.base import EmbitBase, EmbitError
 from embit.bip32 import HARDENED_INDEX, HDError, HDKey, detect_version, parse_path
 from embit.descriptor import Descriptor
+from embit.descriptor.errors import DescriptorError, MiniscriptError
 from embit.networks import NETWORKS
 from embit.script import Witness, p2wpkh
 from embit.script import address_to_scriptpubkey
@@ -33,6 +34,31 @@ class RegressionTest(TestCase):
                 HDKey.parse(raw[:n])
             with self.assertRaises(HDError):
                 HDKey.from_base58(base58.encode_check(raw[:n]))
+
+    def test_empty_derivation_element(self):
+        """D5: IndexError for an empty element in a derivation path."""
+        for path in ("m//1", "/", "", "m/0//1", "m/h/1"):
+            with self.assertRaises((HDError, ValueError)):
+                parse_path(path)
+        self.assertEqual(parse_path("m/"), [])
+        for der in ("/0//1", "//*", "/<0;;1>/*", "/<>/*", "/0/"):
+            with self.assertRaises(DescriptorError):
+                Descriptor.from_string("wpkh(%s%s)" % (XPUB, der))
+        with self.assertRaises(EmbitError):
+            Descriptor.from_string("wpkh([deadbeef//1]%s)" % XPUB)
+
+    def test_derivation_index_range(self):
+        """Out-of-range indexes used to parse and fail later with OverflowError,
+        and -1h became the non-hardened index 2^31 - 1."""
+        for path in ("m/-1", "m/-1h", "m/2147483648h", "m/4294967296"):
+            with self.assertRaises(HDError):
+                parse_path(path)
+        root = HDKey.from_base58(XPUB)
+        with self.assertRaises(HDError):
+            root.derive("m/-1")
+        self.assertEqual(parse_path("m/2147483647h/4294967295"), [2**32 - 1] * 2)
+        # a non-hardened index in the hardened range keeps working
+        self.assertEqual(parse_path("m/2147483648"), [HARDENED_INDEX])
 
     def test_derivation_depth_and_index(self):
         """D12: depth 256 raised ValueError from bytes([256]), only after
@@ -188,6 +214,91 @@ class RegressionTest(TestCase):
         self.assertEqual(parsed.share_bit_length, 160)
         self.assertEqual(parsed.mnemonic(), share)
         self.assertEqual(Share.parse(parsed.mnemonic()).value, parsed.value)
+
+    def test_taproot_multipath_lengths(self):
+        """tr() accepted multipath keys with different numbers of branches,
+        which BIP389 rejects, and failed only when the extra branch was used."""
+        two, three = XPUB + "/<0;1>/*", XPUB + "/<2;3;4>/*"
+        for desc in (
+            "tr(%s,pk(%s))" % (two, three),
+            "tr(%s,{pk(%s),pk(%s)})" % (XPUB, two, three),
+        ):
+            with self.assertRaises(DescriptorError):
+                Descriptor.from_string(desc)
+        # keys without a multipath specifier combine with any length
+        desc = Descriptor.from_string(
+            "tr(%s,{pk(%s),pk(%s/5/*)})" % (XPUB, three, XPUB)
+        )
+        self.assertEqual(desc.num_branches, 3)
+        self.assertTrue(desc.branch(2).derive(7).address().startswith("bc1p"))
+
+    def test_fixed_derivation_is_applied(self):
+        """Scripts and addresses used an extended key itself and ignored a
+        fixed derivation after it: wpkh(xpub/0/5) gave the xpub's address."""
+        root = HDKey.from_base58(XPUB)
+        a = hexlify(root.derive([0, 5]).key.sec()).decode()
+        b = hexlify(root.derive([1]).key.sec()).decode()
+        for template in (
+            "wpkh(%s)",
+            "sh(wpkh(%s))",
+            "pkh(%s)",
+            "wsh(multi(1,%s,%s))",
+            "sh(wsh(sortedmulti(1,%s,%s)))",
+            "tr(%s,pk(%s))",
+        ):
+            n = template.count("%s")
+            fixed = Descriptor.from_string(
+                template % ("%s/0/5" % XPUB, "%s/1" % XPUB)[:n]
+            )
+            plain = Descriptor.from_string(template % (a, b)[:n])
+            self.assertFalse(fixed.is_wildcard)
+            self.assertEqual(fixed.script_pubkey(), plain.script_pubkey())
+            self.assertEqual(fixed.address(), plain.address())
+            self.assertEqual(fixed.witness_script(), plain.witness_script())
+            self.assertEqual(fixed.redeem_script(), plain.redeem_script())
+
+    def test_derivation_indexes_are_decimal(self):
+        """Indexes went through int(), which also takes signs, spaces,
+        underscores and non-ASCII digits: BIP380's invalid [deadbeef/-0]
+        parsed as index 0. Key origins also took a trailing slash."""
+        for bad in ("-0", "+5", " 5", "5 ", "1_0", "\u0665", "0x5"):
+            for path in ("m/%s" % bad, "m/%sh" % bad):
+                with self.assertRaises(HDError):
+                    parse_path(path)
+            for desc in (
+                "wpkh([deadbeef/%s]%s)" % (bad, XPUB),
+                "wpkh(%s/%s/*)" % (XPUB, bad),
+            ):
+                with self.assertRaises(EmbitError):
+                    Descriptor.from_string(desc)
+        with self.assertRaises(DescriptorError):
+            Descriptor.from_string("wpkh([deadbeef/0h/]%s)" % XPUB)
+        # leading zeros and BIP32 paths with a trailing slash stay valid
+        self.assertEqual(parse_path("m/007h/0/"), [HARDENED_INDEX + 7, 0])
+        desc = Descriptor.from_string("wpkh([deadbeef/007h]%s/01/*)" % XPUB)
+        self.assertEqual(str(desc), "wpkh([deadbeef/7h]%s/1/*)" % XPUB)
+
+    def test_segwit_keys_are_compressed(self):
+        """wpkh(), wsh() and tr() took uncompressed keys, which BIP382 and
+        BIP386 reject: spending such a P2WPKH or P2WSH output is non-standard."""
+        secret = b"\x11" * 32
+        wif = ec.PrivateKey(secret, compressed=False).wif()
+        loose = hexlify(ec.PrivateKey(secret, compressed=False).sec()).decode()
+        tight = hexlify(ec.PrivateKey(secret).sec()).decode()
+        for k in (loose, wif):
+            for desc in (
+                "wpkh(%s)" % k,
+                "sh(wpkh(%s))" % k,
+                "wsh(pk(%s))" % k,
+                "sh(wsh(multi(1,%s,%s)))" % (tight, k),
+                "tr(%s)" % k,
+                "tr(%s,multi_a(1,%s))" % (tight[2:], k),
+            ):
+                with self.assertRaises(DescriptorError):
+                    Descriptor.from_string(desc)
+            # legacy scripts keep taking them
+            for desc in ("pkh(%s)" % k, "sh(multi(1,%s,%s))" % (tight, k)):
+                self.assertTrue(Descriptor.from_string(desc).address())
 
     def test_detect_version_of_an_empty_path(self):
         """TypeError from detect_version() for an empty path without a network."""
