@@ -202,6 +202,9 @@ def ec_privkey_negate(secret, context=None):
     if len(secret) != 32:
         raise ValueError("Secret should be 32 bytes long")
     s = int.from_bytes(secret, "big")
+    # as libsecp256k1, only a valid secret
+    if not 0 < s < _key.SECP256K1_ORDER:
+        raise ValueError("Failed to negate the secret")
     s2 = _key.SECP256K1_ORDER - s
     return s2.to_bytes(32, "big")
 
@@ -348,8 +351,8 @@ def ecdsa_recoverable_signature_parse_compact(compact_sig, recid, context=None):
     if len(compact_sig) != 64:
         raise ValueError("Signature should be 64 bytes long")
     # TODO: also check r value so recid > 2 makes sense
-    if recid < 0 or recid > 4:
-        raise ValueError("Failed parsing compact signature")
+    if recid < 0 or recid > 3:
+        raise ValueError("Recovery id should be 0, 1, 2 or 3")
     return ecdsa_signature_parse_compact(compact_sig) + bytes([recid])
 
 

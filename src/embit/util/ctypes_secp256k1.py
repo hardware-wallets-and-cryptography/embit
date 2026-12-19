@@ -219,6 +219,13 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
     ]
     secp256k1.secp256k1_ecdsa_signature_serialize_compact.restype = c_int
 
+    secp256k1.secp256k1_ecdsa_signature_normalize.argtypes = [
+        c_void_p,  # const secp256k1_context* ctx,
+        c_char_p,  # secp256k1_ecdsa_signature *sigout,
+        c_char_p,  # const secp256k1_ecdsa_signature *sigin
+    ]
+    secp256k1.secp256k1_ecdsa_signature_normalize.restype = c_int
+
     secp256k1.secp256k1_ecdsa_signature_parse_der.argtypes = [
         c_void_p,
         c_char_p,
@@ -263,7 +270,7 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
             c_char_p,  # output
             c_char_p,  # point
             c_char_p,  # scalar
-            CFUNCTYPE,  # hashfp
+            c_void_p,  # hashfp, a function pointer
             c_void_p,  # data
         ]
         secp256k1.secp256k1_ecdh.restype = c_int
@@ -330,7 +337,7 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         secp256k1.secp256k1_ecdsa_recoverable_signature_serialize_compact.argtypes = [
             c_void_p,
             c_char_p,
-            c_char_p,
+            POINTER(c_int),  # int *recid
             c_char_p,
         ]
         secp256k1.secp256k1_ecdsa_recoverable_signature_serialize_compact.restype = (
@@ -355,6 +362,7 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         pass
 
     secp256k1.ctx = secp256k1.secp256k1_context_create(flags)
+    # ctypes library objects take new attributes, but typeshed declares none on CDLL
     secp256k1.ctx = secp256k1.secp256k1_context_create(flags)  # type: ignore[attr-defined]
 
     secp256k1.secp256k1_context_randomize(secp256k1.ctx, os.urandom(32))
@@ -486,7 +494,8 @@ def ecdsa_sign(msg, secret, nonce_function=None, extra_data=None, context=_secp.
         raise ValueError("Message should be 32 bytes long")
     if len(secret) != 32:
         raise ValueError("Secret key should be 32 bytes long")
-    if extra_data and len(extra_data) != 32:
+    # libsecp256k1 reads 32 bytes from any extra data pointer, even b""
+    if extra_data is not None and len(extra_data) != 32:
         raise ValueError("Extra data should be 32 bytes long")
     sig = bytes(64)
     r = _secp.secp256k1_ecdsa_sign(
@@ -509,7 +518,8 @@ def ec_privkey_negate(secret, context=_secp.ctx):
     if len(secret) != 32:
         raise ValueError("Secret should be 32 bytes long")
     b = _copy(secret)
-    _secp.secp256k1_ec_privkey_negate(context, b)
+    if _secp.secp256k1_ec_privkey_negate(context, b) == 0:
+        raise ValueError("Failed to negate the secret")
     return b
 
 
@@ -671,6 +681,9 @@ def schnorrsig_sign(
 ):
     if len(msg) != 32:
         raise ValueError("Message should be 32 bytes long")
+    # BIP340's auxiliary random data: libsecp256k1 reads 32 bytes
+    if extra_data is not None and len(extra_data) != 32:
+        raise ValueError("Extra data should be 32 bytes long")
     if len(keypair) == 32:
         keypair = keypair_create(keypair, context=context)
     with _lock:
@@ -704,19 +717,22 @@ def ecdsa_recoverable_signature_serialize_compact(sig, context=_secp.ctx):
     if len(sig) != 65:
         raise ValueError("Recoverable signature should be 65 bytes long")
     ser = bytes(64)
-    idx = bytes(1)
+    recid = c_int()
     r = _secp.secp256k1_ecdsa_recoverable_signature_serialize_compact(
-        context, ser, idx, sig
+        context, ser, byref(recid), sig
     )
     if r == 0:
         raise ValueError("Failed serializing der signature")
-    return ser, idx[0]
+    return ser, recid.value
 
 
 @locked
 def ecdsa_recoverable_signature_parse_compact(compact_sig, recid, context=_secp.ctx):
     if len(compact_sig) != 64:
         raise ValueError("Signature should be 64 bytes long")
+    # libsecp256k1's illegal argument callback aborts the process for others
+    if not 0 <= recid <= 3:
+        raise ValueError("Recovery id should be 0, 1, 2 or 3")
     sig = bytes(65)
     r = _secp.secp256k1_ecdsa_recoverable_signature_parse_compact(
         context, sig, compact_sig, recid
@@ -743,6 +759,9 @@ def ecdsa_recover(sig, msghash, context=_secp.ctx):
         raise ValueError("Recoverable signature should be 65 bytes long")
     if len(msghash) != 32:
         raise ValueError("Message should be 32 bytes long")
+    # libsecp256k1 would use the last two bits of a larger recovery id
+    if sig[64] > 3:
+        raise ValueError("Recovery id should be 0, 1, 2 or 3")
     pub = bytes(64)
     r = _secp.secp256k1_ecdsa_recover(context, pub, sig, msghash)
     if r == 0:

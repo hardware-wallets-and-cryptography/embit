@@ -281,17 +281,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `network` argument instead of the detected network. It now returns the
   default version of the main network, as for any other path it can't
   classify.
+- The ctypes backend never set the argument types of `secp256k1_ecdh()`: its
+  list named `CFUNCTYPE`, which is not a ctypes type, and the `TypeError`
+  from assigning it was ignored, so ctypes passed the 64-bit context pointer
+  as a 32-bit C `int`. Shared secrets were not affected, as libsecp256k1 reads
+  the context only to report illegal arguments. The hash function argument is
+  declared as a pointer now.
 - On the pure-Python backend, an ECDSA signature whose S is (n - 1) / 2, the
   largest S that BIP146 and libsecp256k1 count as low, was treated as high:
   `ec.Signature.parse()` raised `ValueError` for it, `PublicKey.verify()`
   returned False for a valid one, and `ecdsa_signature_normalize()` turned it
   into a high S. Only an S above (n - 1) / 2 counts as high now.
+- The ctypes backend's `ecdsa_recoverable_signature_parse_compact()` passed
+  any recovery id to libsecp256k1, whose illegal argument callback aborted the
+  process for one outside 0 to 3, and its `ecdsa_recover()` used the last two
+  bits of a recovery id byte above 3; the pure-Python backend accepted the id
+  4. Both raise `ValueError` for these now.
+- The ctypes backend's `ecdsa_recoverable_signature_serialize_compact()` gave
+  libsecp256k1 a 1-byte buffer for the recovery id, which libsecp256k1 writes
+  as a C `int`: every call wrote past the buffer, and the id read back was
+  right only on little-endian hosts. It is returned through an `int` now.
 - On the pure-Python backend, `ec_privkey_add()` and `ec_pubkey_add()` reduced
   a tweak of n or more mod n, `ec_privkey_add()` accepted an invalid secret
   and returned the secret 0, and `ec_pubkey_add()` returned None for the point
   at infinity, where libsecp256k1 refuses them. BIP32 child derivation, which
   adds with them, could return keys BIP32 calls invalid instead of raising, as
   it does on libsecp256k1. They raise `ValueError` now.
+- The ctypes backend never set the argument types of
+  `secp256k1_ecdsa_signature_normalize()`, so ctypes passed the 64-bit context
+  pointer as a 32-bit C `int`. `ecdsa_signature_normalize()` results were not
+  affected, as libsecp256k1 reads the context there only to report illegal
+  arguments. Its argument types are declared now.
+- `ec_privkey_negate()` of a secret of 0 or n or more returned the secret 0
+  on the ctypes backend, which ignored libsecp256k1's refusal, and n or 0 on
+  the pure-Python backend, which raised `OverflowError` above n. Both raise
+  `ValueError` now.
+- On the ctypes backend, `ecdsa_sign()` took `b""` as extra data and
+  `schnorrsig_sign()` took auxiliary data of any length, so libsecp256k1, which
+  reads 32 bytes from that pointer, read past the end of the buffer (or ignored
+  the bytes after the 32nd). Both raise `ValueError` for extra data that isn't
+  `None` or 32 bytes now; `ec.PrivateKey.sign()` and
+  `ec.PrivateKey.schnorr_sign()` pass only `None` or 32 bytes.
 - On the pure-Python backend, `ecdsa_sign()` signed with extra data of any
   length, where libsecp256k1's RFC6979 nonce function takes 32 bytes and the
   ctypes and MicroPython backends raise `ValueError`. It raises `ValueError` for
