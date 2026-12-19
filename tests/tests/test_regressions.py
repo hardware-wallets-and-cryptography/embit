@@ -346,6 +346,20 @@ class RegressionTest(TestCase):
         self.assertEqual(parsed.mnemonic(), share)
         self.assertEqual(Share.parse(parsed.mnemonic()).value, parsed.value)
 
+    def test_repr_does_not_swallow_interrupts(self):
+        """D9: bare except clauses also caught KeyboardInterrupt."""
+
+        class Broken(EmbitBase):
+            def __init__(self, exc):
+                self.exc = exc
+
+            def to_string(self):
+                raise self.exc
+
+        self.assertEqual(repr(Broken(ValueError("x"))), "Broken()")
+        with self.assertRaises(KeyboardInterrupt):
+            repr(Broken(KeyboardInterrupt()))
+
     def test_miniscript_numbers(self):
         """An empty number was read as 0, so tr(K,older()) parsed as older(0);
         out-of-range numbers parsed and only some were rejected later."""

@@ -234,6 +234,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the one in the PSBT, which `PSBTView` signs. When every input had sequence 0,
   the re-serialized transaction no longer enforced its nLockTime. A sequence of
   0 is kept now; only a missing PSBTv2 sequence defaults to `0xffffffff`.
+- Bare `except:` clauses (backend detection, `repr()`)
+  also caught `KeyboardInterrupt` and `SystemExit`; they catch `ImportError` or
+  `Exception` now.
 - Mutable default arguments were shared between instances: every
   `InputScope()`, `OutputScope()` and `PSBT()` created without
   `unknown` used the same dict, so an unknown key parsed into one made the next
