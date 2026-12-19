@@ -29,6 +29,7 @@ PSBTS = [
 
 
 class PSBTViewTest(TestCase):
+
     def test_scopes(self):
         """Tests that PSBT and PSBTView result in the same scopes and other constants"""
         for compress in [

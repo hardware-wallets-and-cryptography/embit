@@ -8,6 +8,7 @@ from unittest import TestCase
 
 from embit import base58, bech32, bip39, compact
 from embit.base import EmbitError
+from embit.bip32 import HDKey
 from embit.descriptor import Descriptor
 from embit.descriptor.descriptor import MAX_P2SH_SCRIPT_SIZE, MAX_P2WSH_SCRIPT_SIZE
 from embit.descriptor.errors import DescriptorError
@@ -23,6 +24,7 @@ from embit.transaction import (
     TransactionOutput,
 )
 from .test_psbtview import PSBTS
+from .test_psbt_versions import key_value
 
 # MicroPython's unix port has a 2 MB heap and an 80 KB stack
 MICROPYTHON = sys.implementation.name == "micropython"
@@ -34,6 +36,12 @@ except ImportError:  # MicroPython
         from time import ticks_ms
 
         return ticks_ms() / 1000
+
+
+try:
+    import tracemalloc
+except ImportError:  # MicroPython
+    tracemalloc = None
 XONLY = unhexlify("79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
 
 
@@ -192,6 +200,96 @@ class ParsingTest(TestCase):
         with self.assertRaises(ValueError):
             Script.read_from(stream)
         self.assertEqual(stream.max_read, compact.MAX_SIZE)
+
+    def test_v2_counts_are_not_trusted(self):
+        # PSBT.parse() created a scope for every declared PSBTv2 input and
+        # output before reading any (about 1.5 KB each), and PSBTView fee()
+        # and verify() a byte per declared input: 2**40 inputs exhausted
+        # memory and 2**63 raised OverflowError.
+        def v2(magic, num_inputs):
+            fields = (
+                (b"\x02", (2).to_bytes(4, "little")),
+                (b"\x04", compact.to_bytes(num_inputs)),
+                (b"\x05", compact.to_bytes(0)),
+                (b"\xfb", (2).to_bytes(4, "little")),
+            )
+            # a single input scope follows, whatever the count
+            scope = key_value(b"\x0e", bytes(32)) + key_value(b"\x0f", bytes(4))
+            return (
+                magic
+                + b"".join(key_value(*f) for f in fields)
+                + b"\x00"
+                + scope
+                + b"\x00"
+            )
+
+        created = []
+
+        class CountedScope(InputScope):
+            def __init__(self, *args, **kwargs):
+                created.append(1)
+                super().__init__(*args, **kwargs)
+
+        class CountedPSBT(PSBT):
+            PSBTIN_CLS = CountedScope
+
+        with self.assertRaises((EmbitError, ValueError)):
+            CountedPSBT.parse(v2(PSBT.MAGIC, 1000))
+        # one per scope read, not one per declared input
+        self.assertTrue(len(created) < 5)
+        for magic, view, methods in ((PSBT.MAGIC, PSBTView.view, ("fee", "verify")),):
+            for name in methods:
+                method = getattr(view(BytesIO(v2(magic, compact.MAX_SIZE))), name)
+                if tracemalloc:
+                    tracemalloc.start()
+                with self.assertRaises((EmbitError, ValueError)):
+                    method()
+                if tracemalloc:
+                    peak = tracemalloc.get_traced_memory()[1]
+                    tracemalloc.stop()
+                    self.assertTrue(peak < 2**20)
+        for magic, parse, view in ((PSBT.MAGIC, PSBT.parse, PSBTView.view),):
+            with self.assertRaises((EmbitError, ValueError)):
+                parse(v2(magic, compact.MAX_SIZE))
+            for count in (compact.MAX_SIZE + 1, 2**63, 2**64 - 1):
+                with self.assertRaises(PSBTError):
+                    parse(v2(magic, count))
+                with self.assertRaises(PSBTError):
+                    view(BytesIO(v2(magic, count)))
+
+    def test_spent_output_index_is_checked(self):
+        # Bitcoin Core checks an input's output index against its
+        # non_witness_utxo before using it (PSBTInput::GetUTXO()). PSBT.parse()
+        # keeps the whole previous transaction, and these accessors indexed it
+        # directly: an index past its outputs raised IndexError.
+        prev = self.transaction()
+        root = HDKey.from_seed(bytes(32))
+        for vout, valid in ((0, True), (1, False), (0xFFFFFFFF, False)):
+            tx = Transaction(
+                vin=[TransactionInput(prev.txid(), vout)],
+                vout=[TransactionOutput(40, Script(b""))],
+            )
+            psbt = PSBT(tx)
+            psbt.inputs[0].non_witness_utxo = prev
+            for version in (0, 2):
+                psbt.version = version
+                parsed = PSBT.parse(psbt.serialize())
+                inp = parsed.inputs[0]
+                for access in (
+                    lambda: inp.utxo,
+                    lambda: inp.script_pubkey,
+                    lambda: inp.is_taproot,
+                    lambda: parsed.utxo(0),
+                    lambda: parsed.fee(verify_utxos=False),
+                    lambda: parsed.sign_with(root, verify_utxos=False),
+                    lambda: parsed.fee(),
+                    lambda: parsed.sign_with(root),
+                ):
+                    if valid:
+                        access()
+                        continue
+                    with self.assertRaises(PSBTError):
+                        access()
 
     def test_miniscript_nesting_is_bounded(self):
         # Every level recursed while parsing, verifying and compiling: depth

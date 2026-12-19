@@ -130,6 +130,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transactions, PSBT keys and values and `PSBTView` raise
   `ValueError` before anything is read for them. They used to raise
   `OverflowError` or request the declared length from the stream.
+- PSBTv2 input and output counts (`PSBT_GLOBAL_INPUT_COUNT`,
+  `PSBT_GLOBAL_OUTPUT_COUNT`) above `compact.MAX_SIZE` raise `PSBTError` in
+  `PSBT.parse()` and `PSBTView.view()`. `PSBTView.fee()` and `verify()` raised
+  `OverflowError` for counts of 2^63 and more.
+- PSBTv2 inputs raise `PSBTError` in `PSBT.parse()` and
+  `PSBTView.input()` unless `PSBT_IN_REQUIRED_TIME_LOCKTIME` is a 4-byte
+  timestamp of at least 500000000 and `PSBT_IN_REQUIRED_HEIGHT_LOCKTIME` a
+  4-byte block height from 1 to 499999999, as BIP370 and Bitcoin Core require.
+  Any value was kept as an unknown field before.
+- `InputScope.utxo`, `script_pubkey` and `is_taproot`, `PSBT.utxo()`, and
+  `PSBT.fee()` and `PSBT.sign_with()` with `verify_utxos=False` raise
+  `PSBTError` for an input whose output index is past the outputs of its
+  `non_witness_utxo`, which Bitcoin Core checks before using it. They raised
+  `IndexError`; the checked `fee()` and `sign_with()` already raised
+  `PSBTError` from `verify()`.
 
 ### Removed
 
@@ -167,6 +182,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   vectors pass now. `Transaction.sighash_taproot()` also raises
   `TransactionError` instead of `IndexError` for `SIGHASH_SINGLE` without an
   output at the input's index.
+- `PSBT` replaced an input's sequence of 0 with `0xffffffff` when it built
+  the transaction (`PSBT.tx`). A
+  PSBTv0 with such an input serialized to a different unsigned transaction,
+  and `PSBT` computed sighashes and signatures for that transaction rather than
+  the one in the PSBT, which `PSBTView` signs. When every input had sequence 0,
+  the re-serialized transaction no longer enforced its nLockTime. A sequence of
+  0 is kept now; only a missing PSBTv2 sequence defaults to `0xffffffff`.
 - `slip39.Share.mnemonic()` padded 160- and 240-bit shares, whose value needs
   no padding, with an extra 10-bit word, producing a mnemonic that does not
   parse. The 128- and 256-bit shares that `ShareSet.generate_shares()` creates
@@ -181,12 +203,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   coordinate, which the SLIP-0039 reference implementation accepts.
 - `script.address_to_scriptpubkey()` accepts all-uppercase bech32 and bech32m
   addresses, which BIP173 allows and which were rejected with `EmbitError`.
+- A PSBTv2 output without `PSBT_OUT_AMOUNT` or `PSBT_OUT_SCRIPT` made
+  `PSBTView.vout()`, `output()`, `fee()` and signing raise `TypeError`. Both
+  `PSBT.parse()` and `PSBTView` now raise `PSBTError` for a missing,
+  duplicated or non-8-byte amount and a missing or duplicated script; `PSBT`
+  used the last of two amounts and `PSBTView` the first. `PSBT.parse()` also
+  requires each PSBTv2 input's previous txid and output index, as `PSBTView`
+  already did.
+- `PSBT.parse()` read the global unsigned transaction with segwit detection,
+  so BIP174's valid PSBTs whose transaction has no inputs failed with
+  `TransactionError` (the zero input count looked like a segwit marker), and a
+  transaction serialized with witnesses, which BIP174 forbids, was accepted.
+  It is read without witnesses now, as `PSBTView` already did; data after it
+  raises `PSBTError` instead of `EmbitError`.
 - `Descriptor.script_pubkey()`, `address()`, `witness_script()` and
   `redeem_script()` ignored a fixed derivation path after an extended key, so
   `wpkh(xpub/0/5)` gave the address of the xpub itself (BIP380 key
   expressions; the BIP381-387 test vectors with such keys failed). The path
   is applied now. Ranged descriptors (with `*` or `<a;b>`) are unchanged and
   still need `derive()`.
+- `PSBT.parse()` created an input or output scope for every count a PSBTv2
+  declared before reading any (about 1.5 KB each, so 100,000 inputs took
+  156 MB), and `PSBTView.fee()` and `verify()` allocated a byte per declared
+  input before reading them. Scopes are now created as they are read and the
+  view reads every input first, so a count larger than the PSBT fails at the
+  end of the stream.
 - `bip32.detect_version()` raised `TypeError` for an empty path (`"m"` or
   `[]`) unless a network was given, because it looked the version up in the
   `network` argument instead of the detected network. It now returns the

@@ -1,5 +1,11 @@
 from collections import OrderedDict
-from .transaction import Transaction, TransactionOutput, TransactionInput, SIGHASH
+from .transaction import (
+    Transaction,
+    TransactionOutput,
+    TransactionInput,
+    SIGHASH,
+    _read_exact,
+)
 from . import compact
 from . import bip32
 from . import ec
@@ -81,6 +87,8 @@ def _validate_global_fields(version, has_tx, fields):
                 count = compact.from_bytes(fields[key])
             except ValueError:
                 raise PSBTError("Invalid global count") from None
+            # like every count Bitcoin Core reads with ReadCompactSize()
+            if count > compact.MAX_SIZE:
                 raise PSBTError("Invalid global count")
 
 
@@ -100,6 +108,24 @@ def skip_string(stream) -> int:
     size = compact.read_size(stream)
     stream.seek(size, 1)
     return len(compact.to_bytes(size)) + size
+
+
+# nLockTime values below this are block heights, the others Unix timestamps
+_LOCKTIME_THRESHOLD = 500000000
+
+
+def _check_required_locktime(key: bytes, value: bytes):
+    """BIP370: PSBT_IN_REQUIRED_TIME_LOCKTIME (0x11) holds a timestamp and
+    PSBT_IN_REQUIRED_HEIGHT_LOCKTIME (0x12) a non-zero block height."""
+    if len(value) != 4:
+        raise PSBTError("Invalid required locktime length")
+    locktime = int.from_bytes(value, "little")
+    if key == b"\x11":
+        valid = locktime >= _LOCKTIME_THRESHOLD
+    else:
+        valid = 0 < locktime < _LOCKTIME_THRESHOLD
+    if not valid:
+        raise PSBTError("Invalid required locktime")
 
 
 class DerivationPath(EmbitBase):
@@ -269,19 +295,25 @@ class InputScope(PSBTScope):
 
     @property
     def vin(self):
-        return TransactionInput(
-            self.txid, self.vout, sequence=(self.sequence or 0xFFFFFFFF)
-        )
+        # a sequence of 0 is valid; only a missing one defaults to final
+        sequence = 0xFFFFFFFF if self.sequence is None else self.sequence
+        return TransactionInput(self.txid, self.vout, sequence=sequence)
 
     @property
     def utxo(self):
         return (
             self._utxo
             or self.witness_utxo
-            or (
-                self.non_witness_utxo.vout[self.vout] if self.non_witness_utxo else None
-            )
+            or (self._spent_output() if self.non_witness_utxo else None)
         )
+
+    def _spent_output(self):
+        """The output of non_witness_utxo that this input spends"""
+        tx = self.non_witness_utxo
+        # as Bitcoin Core's PSBTInput::GetUTXO(), check the index first
+        if tx is None or self.vout is None or not 0 <= self.vout < len(tx.vout):
+            raise PSBTError("Previous output index out of range")
+        return tx.vout[self.vout]
 
     @property
     def script_pubkey(self):
@@ -476,6 +508,9 @@ class InputScope(PSBTScope):
             self.taproot_merkle_root = v
 
         else:
+            # BIP370 required locktimes are kept as unknown fields
+            if k == b"\x11" or k == b"\x12":
+                _check_required_locktime(k, v)
             if k in self.unknown:
                 raise PSBTError("Duplicated key")
             self.unknown[k] = v
@@ -574,6 +609,8 @@ class OutputScope(PSBTScope):
         self.compress = compress
         self.value = None
         self.script_pubkey = None
+        # amount and script keys parsed so far; a vout argument doesn't count
+        self._v2_keys = set()  # type: set[bytes]
         if vout is not None:
             self.value = vout.value
             self.script_pubkey = vout.script_pubkey
@@ -642,10 +679,17 @@ class OutputScope(PSBTScope):
             else:
                 self.bip32_derivations[pub] = DerivationPath.parse(v)
 
-        elif k == b"\x03":
-            self.value = int.from_bytes(v, "little")
-        elif k == b"\x04":
-            self.script_pubkey = Script(v)
+        # PSBTv2 amount and script: one value each, as PSBTView reads them
+        elif k == b"\x03" or k == b"\x04":
+            if k in self._v2_keys:
+                raise PSBTError("Duplicated output amount or script")
+            if k == b"\x04":
+                self.script_pubkey = Script(v)
+            elif len(v) != 8:
+                raise PSBTError("Invalid output amount length")
+            else:
+                self.value = int.from_bytes(v, "little")
+            self._v2_keys.add(k)
 
         # PSBT_OUT_TAP_INTERNAL_KEY
         elif k[0] == 0x05:
@@ -720,6 +764,8 @@ class PSBT(EmbitBase):
     PSBTIN_CLS = InputScope
     PSBTOUT_CLS = OutputScope
     TX_CLS = Transaction
+    # Every PSBTv2 output must have PSBT_OUT_AMOUNT and PSBT_OUT_SCRIPT
+    _V2_OUTPUT_FIELDS_REQUIRED = True
 
     def __init__(self, tx=None, unknown={}, version=None):
         self.version = version  # None for v0
@@ -773,10 +819,7 @@ class PSBT(EmbitBase):
             return self.inputs[i].utxo
         if not (self.inputs[i].witness_utxo or self.inputs[i].non_witness_utxo):
             raise PSBTError("Missing previous utxo on input %d" % i)
-        return (
-            self.inputs[i].witness_utxo
-            or self.inputs[i].non_witness_utxo.vout[self.inputs[i].vout]
-        )
+        return self.inputs[i].witness_utxo or self.inputs[i]._spent_output()
 
     def fee(self):
         fee = sum([self.utxo(i).value for i in range(len(self.inputs))])
@@ -846,6 +889,26 @@ class PSBT(EmbitBase):
             return cls.from_base64(s, compress=compress)
 
     @classmethod
+    def _parse_global_tx(cls, value):
+        """Parse PSBT_GLOBAL_UNSIGNED_TX.
+
+        BIP174 serializes it without witnesses, so a zero input count is
+        not the segwit marker, as Transaction.parse() would take it.
+        """
+        stream = BytesIO(value)
+        version = int.from_bytes(_read_exact(stream, 4), "little")
+        vin = []
+        for _ in range(compact.read_size(stream)):
+            vin.append(TransactionInput.read_from(stream))
+        vout = []
+        for _ in range(compact.read_size(stream)):
+            vout.append(TransactionOutput.read_from(stream))
+        locktime = int.from_bytes(_read_exact(stream, 4), "little")
+        if stream.read(1):
+            raise PSBTError("Unexpected data after the global transaction")
+        return cls.TX_CLS(version=version, vin=vin, vout=vout, locktime=locktime)
+
+    @classmethod
     def read_from(cls, stream, compress=CompressMode.KEEP_ALL):
         """
         Compress flag allows to load and verify non_witness_utxo
@@ -868,7 +931,7 @@ class PSBT(EmbitBase):
             # tx
             if key == b"\x00":
                 if tx is None:
-                    tx = cls.TX_CLS.parse(value)
+                    tx = cls._parse_global_tx(value)
                     # BIP-174: the global transaction must be unsigned
                     for inp in tx.vin:
                         if len(inp.script_sig.data) > 0:
@@ -893,7 +956,29 @@ class PSBT(EmbitBase):
                 unknown[key] = value
 
         _validate_global_fields(version, tx is not None, unknown)
+        if tx is None:
+            # PSBTv2 counts are only declared: scopes are created as they are
+            # read, so a large count fails at the end of the stream instead
+            # of allocating a scope per declared input or output first
+            num_inputs = compact.from_bytes(unknown.pop(b"\x04"))
+            num_outputs = compact.from_bytes(unknown.pop(b"\x05"))
         psbt = cls(tx, unknown, version=version)
+        if tx is None:
+            vin, vout = cls.PSBTIN_CLS().vin, cls.PSBTOUT_CLS().vout
+            for _ in range(num_inputs):
+                psbt.inputs.append(
+                    cls.PSBTIN_CLS.read_from(
+                        stream, compress=compress, vin=vin, version=version
+                    )
+                )
+            for _ in range(num_outputs):
+                psbt.outputs.append(
+                    cls.PSBTOUT_CLS.read_from(
+                        stream, compress=compress, vout=vout, version=version
+                    )
+                )
+            cls._check_v2_scopes(psbt)
+            return psbt
         # input scopes
         for i, vin in enumerate(psbt.tx.vin):
             psbt.inputs[i] = cls.PSBTIN_CLS.read_from(
@@ -905,6 +990,18 @@ class PSBT(EmbitBase):
                 stream, compress=compress, vout=vout, version=version
             )
         return psbt
+
+    @classmethod
+    def _check_v2_scopes(cls, psbt):
+        """BIP370: inputs need their outpoint, outputs their amount and script."""
+        for i, inp in enumerate(psbt.inputs):
+            if inp.txid is None or inp.vout is None:
+                raise PSBTError("Missing previous outpoint in input %d" % i)
+        if not cls._V2_OUTPUT_FIELDS_REQUIRED:
+            return
+        for i, out in enumerate(psbt.outputs):
+            if out.value is None or out.script_pubkey is None:
+                raise PSBTError("Missing amount or script in output %d" % i)
 
     def parse_unknowns(self):
         for k in list(self.unknown):
