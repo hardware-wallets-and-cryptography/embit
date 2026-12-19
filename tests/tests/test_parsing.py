@@ -8,7 +8,10 @@ from unittest import TestCase
 
 from embit import base58, bech32, bip39, compact
 from embit.base import EmbitError
-from embit.psbt import CompressMode, InputScope, PSBT, PSBTError
+from embit.descriptor import Descriptor
+from embit.descriptor.descriptor import MAX_P2SH_SCRIPT_SIZE, MAX_P2WSH_SCRIPT_SIZE
+from embit.descriptor.errors import DescriptorError
+from embit.psbt import CompressMode, InputScope, OutputScope, PSBT, PSBTError
 from embit.psbtview import GlobalTransactionView, PSBTView
 from embit.script import Script, Witness, address_to_scriptpubkey
 from embit.transaction import (
@@ -27,6 +30,7 @@ except ImportError:  # MicroPython
         from time import ticks_ms
 
         return ticks_ms() / 1000
+XONLY = unhexlify("79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
 
 
 class SequentialStream:
@@ -185,7 +189,12 @@ class ParsingTest(TestCase):
             Script.read_from(stream)
         self.assertEqual(stream.max_read, compact.MAX_SIZE)
 
+
     def test_megabyte_strings_are_bounded(self):
+        # Base58 decoding and number parsing were quadratic: a 1 MB address
+        # took minutes, a 1 MB timelock in a descriptor 99 s.
+        # A megabyte string doesn't fit MicroPython's heap; at 50 KB the
+        # quadratic parsers took 1.8 to 6.5 s there.
         length = 50000 if MICROPYTHON else 1000000
         for parse, prefix, filler, suffix in (
             (base58.decode, "", "z", ""),
@@ -194,6 +203,11 @@ class ParsingTest(TestCase):
             (address_to_scriptpubkey, "1", "z", ""),
             (lambda s: bech32.decode("bc", s), "bc1", "q", ""),
             (bip39.mnemonic_to_bytes, "", "abandon ", ""),
+            (Descriptor.from_string, "wsh(", "a", ""),
+            (Descriptor.from_string, "wpkh(", "z", ")"),
+            (Descriptor.from_string, "wsh(older(", "9", "))"),
+            (Descriptor.from_string, "wsh(older(", "0", "1))"),
+            (Descriptor.from_string, "wsh(", "v", ":older(1))"),
         ):
             # one string at a time, as MicroPython's heap can't hold them all
             s = prefix + filler * (length // len(filler)) + suffix

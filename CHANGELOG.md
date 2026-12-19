@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `compact.read_size()`, which reads a length or count and checks it against
   `MAX_SIZE`.
 - `base58.MAX_DECODE_LENGTH` (1000 characters).
+- `MAX_P2SH_SCRIPT_SIZE` (520) and `MAX_P2WSH_SCRIPT_SIZE` (3600) in
+  `embit.descriptor.descriptor`, the largest `sh()` and `wsh()` scripts a
+  descriptor may compile to.
 
 ### Changed
 
@@ -59,6 +62,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lists `[deadbeef/-0/-0/-0]` as invalid), and raised `ValueError` for other
   non-numbers such as `*h`. Descriptor key origins with a trailing `/`, also
   invalid in BIP380, raise `ArgumentError`.
+- Miniscript numbers (thresholds and timelocks) must have at least one digit
+  and be at most 2^31 - 1, or parsing raises `ArgumentError`, as in Bitcoin
+  Core. An empty number such as `older()` was read as 0 and accepted in
+  Taproot leaves, and a 1 MB number took minutes to parse.
+- Taproot trees in `tr()` descriptors deeper than BIP341's 128 levels
+  (`MAX_TAPTREE_DEPTH`, `embit.descriptor.taptree`) raise `MiniscriptError`.
+  They were accepted, and very deep ones raised `RecursionError`.
+- Taproot leaves in `tr()` descriptors get the miniscript type checks that
+  `wsh()` already ran, and `TapLeaf` raises `MiniscriptError` for a leaf that
+  fails them. Leaves such as `multi_a(2,K)`, `and_v(pk(A),pk(B))` or
+  `v:pk(K)` were accepted and produced outputs whose script path can't be
+  spent, and `multi_a(1)` raised `IndexError` when the output script was
+  computed.
 - `tr()` descriptors whose multipath keys have different numbers of branches,
   such as `<0;1>` and `<2;3;4>`, raise `DescriptorError`, as BIP389 requires.
   They parsed and failed only when the extra branch was derived. Keys without
@@ -67,6 +83,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raise `DescriptorError` for uncompressed public keys and uncompressed WIF
   private keys, as BIP382 and BIP386 require. They produced outputs that can't
   be spent under standard policy. `pkh()` and `sh()` still take them.
+- `sh()` descriptors whose redeem script is larger than 520 bytes, such as
+  `multi()` with more than 15 compressed keys, and `wsh()` miniscript larger
+  than 3600 bytes raise `DescriptorError`, as in Bitcoin Core. Funds sent to
+  such a P2SH output can never be spent, and spending such a P2WSH output is
+  not relayed.
 - `compact.read_from()` and `compact.from_bytes()` raise `ValueError` instead
   of `RuntimeError` on truncated input, and reject integers that are not in
   their shortest encoding (for example `fd0100` for `1`), as Bitcoin Core's

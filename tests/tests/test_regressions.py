@@ -215,6 +215,47 @@ class RegressionTest(TestCase):
         self.assertEqual(parsed.mnemonic(), share)
         self.assertEqual(Share.parse(parsed.mnemonic()).value, parsed.value)
 
+    def test_miniscript_numbers(self):
+        """An empty number was read as 0, so tr(K,older()) parsed as older(0);
+        out-of-range numbers parsed and only some were rejected later."""
+        key = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        for ms in ("older()", "after()", "older(2147483648)", "older(1x)"):
+            for desc in ("wsh(%s)" % ms, "tr(%s,%s)" % (key, ms)):
+                with self.assertRaises(DescriptorError):
+                    Descriptor.from_string(desc)
+        desc = Descriptor.from_string("wsh(older(000002147483647))")
+        self.assertEqual(str(desc), "wsh(older(2147483647))")
+
+    def test_taproot_leaves_are_type_checked(self):
+        """Taproot leaves skipped the miniscript type checks that wsh() runs, so
+        unsatisfiable or invalid leaves parsed into unspendable outputs, and
+        multi_a(1) raised IndexError when the output script was computed."""
+        k1 = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        k2 = "c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+        for leaf in (
+            "multi_a(2,%s)" % k1,
+            "multi_a(0,%s)" % k1,
+            "multi_a(1)",
+            "sortedmulti_a(1)",
+            "and_v(pk(%s),pk(%s))" % (k1, k2),
+            "or_b(pk(%s),pk(%s))" % (k1, k2),
+            "thresh(3,pk(%s),s:pk(%s))" % (k1, k2),
+            "v:pk(%s)" % k1,
+        ):
+            for tree in (leaf, "{pk(%s),%s}" % (k2, leaf)):
+                with self.assertRaises(DescriptorError):
+                    Descriptor.from_string("tr(%s,%s)" % (k1, tree))
+        # d: is unit-producing only in tapscript, so this leaf is valid there
+        leaf = "thresh(2,pk(%s),s:pk(%s),sdv:older(144))" % (k1, k2)
+        desc = Descriptor.from_string(
+            "tr(%s,{%s,multi_a(1,%s,%s)})" % (k1, leaf, k1, k2)
+        )
+        self.assertEqual(len(desc.script_pubkey().data), 34)
+        with self.assertRaises(DescriptorError):
+            Descriptor.from_string(
+                "wsh(%s)" % leaf.replace(k1, "02" + k1).replace(k2, "02" + k2)
+            )
+
     def test_taproot_multipath_lengths(self):
         """tr() accepted multipath keys with different numbers of branches,
         which BIP389 rejects, and failed only when the extra branch was used."""
@@ -299,6 +340,36 @@ class RegressionTest(TestCase):
             # legacy scripts keep taking them
             for desc in ("pkh(%s)" % k, "sh(multi(1,%s,%s))" % (tight, k)):
                 self.assertTrue(Descriptor.from_string(desc).address())
+
+    def test_script_size_limits(self):
+        """sh() took redeem scripts above the 520 bytes consensus lets a P2SH
+        spend push, so its outputs could never be spent, and wsh() witness
+        scripts above Bitcoin Core's 3600 bytes, which policy doesn't relay."""
+        keys = ["%s/%d" % (XPUB, i) for i in range(98)]
+        loose = [
+            hexlify(ec.PrivateKey(bytes([i + 1]) * 32, compressed=False).sec())
+            for i in range(8)
+        ]
+        loose = [k.decode() for k in loose]
+        # 15 compressed keys take 513 bytes, 7 uncompressed ones 465
+        for fit, extra in ((keys[:15], keys[15]), (loose[:7], loose[7])):
+            for fn in ("multi", "sortedmulti"):
+                desc = Descriptor.from_string("sh(%s(1,%s))" % (fn, ",".join(fit)))
+                self.assertTrue(len(desc.redeem_script().data) <= 520)
+                with self.assertRaises(DescriptorError):
+                    Descriptor.from_string(
+                        "sh(%s(1,%s))" % (fn, ",".join(fit + [extra]))
+                    )
+
+        def thresh(n):
+            subs = ",".join("s:pk(%s)" % k for k in keys[1:n])
+            return "thresh(1,pk(%s),%s)" % (keys[0], subs)
+
+        for template in ("wsh(%s)", "sh(wsh(%s))"):
+            desc = Descriptor.from_string(template % thresh(97))
+            self.assertEqual(len(desc.witness_script().data), 3589)
+            with self.assertRaises(DescriptorError):
+                Descriptor.from_string(template % thresh(98))
 
     def test_detect_version_of_an_empty_path(self):
         """TypeError from detect_version() for an empty path without a network."""
