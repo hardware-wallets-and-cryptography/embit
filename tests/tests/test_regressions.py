@@ -6,11 +6,13 @@ returned an unusable value.
 """
 from binascii import hexlify, unhexlify
 from unittest import TestCase
+
 from embit import base58, bech32, ec
 from embit.base import EmbitBase, EmbitError
 from embit.bip32 import HARDENED_INDEX, HDError, HDKey, detect_version, parse_path
 from embit.descriptor import Descriptor
 from embit.networks import NETWORKS
+from embit.script import address_to_scriptpubkey
 
 XPUB = (
     "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Ru"
@@ -55,6 +57,59 @@ class RegressionTest(TestCase):
         for n in (0, 1):
             with self.assertRaises(ec.ECError):
                 ec.Signature.parse(sig[:n])
+
+    def test_base58_address_prefix_and_length(self):
+        """D8: unknown prefixes returned None, any payload length went into
+        the script."""
+        h = bytes(range(20))
+        for prefix, script in ((b"\x00", "76a914%s88ac"), (b"\xc4", "a914%s87")):
+            addr = base58.encode_check(prefix + h)
+            sc = address_to_scriptpubkey(addr)
+            self.assertEqual(hexlify(sc.data).decode(), script % hexlify(h).decode())
+            for payload in (prefix, prefix + h[:5], prefix + h + b"\x00"):
+                with self.assertRaises(EmbitError):
+                    address_to_scriptpubkey(base58.encode_check(payload))
+        # Litecoin's p2pkh prefix and an empty payload
+        for payload in (b"\x30" + h, b""):
+            with self.assertRaises(EmbitError):
+                address_to_scriptpubkey(base58.encode_check(payload))
+
+    def test_uppercase_bech32_address(self):
+        """BIP173 allows all-uppercase addresses; they were rejected because
+        the human-readable part was compared in upper case."""
+        for addr, script in (
+            (
+                "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+                "0014751e76e8199196d454941c45d1b3a323f1433bd6",
+            ),
+            (
+                "TB1QRP33G0Q5C5TXSP9ARYSRX4K6ZDKFS4NCE4XJ0GDCCCEFVPYSXF3Q0SL5K7",
+                "00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262",
+            ),
+        ):
+            for s in (addr, addr.lower()):
+                self.assertEqual(
+                    hexlify(address_to_scriptpubkey(s).data).decode(), script
+                )
+            # mixed case stays invalid
+            with self.assertRaises(EmbitError):
+                address_to_scriptpubkey(addr[:3].lower() + addr[3:])
+
+    def test_bech32_address_network(self):
+        """A bech32 address whose human-readable part belongs to no known
+        network, like BIP173's and BIP350's tc1 vectors, returned a script."""
+        for ver, prog, prefix in (
+            (0, bytes(range(20)), "0014"),
+            (1, bytes(range(32)), "5120"),
+        ):
+            script = prefix + hexlify(prog).decode()
+            for hrp in ("bc", "tb", "bcrt"):
+                sc = address_to_scriptpubkey(bech32.encode(hrp, ver, prog))
+                self.assertEqual(hexlify(sc.data).decode(), script)
+            # HRPs of other networks: BIP173's invalid example, Litecoin and "ex"
+            for hrp in ("tc", "ltc", "ex"):
+                with self.assertRaises(EmbitError):
+                    address_to_scriptpubkey(bech32.encode(hrp, ver, prog))
 
     def test_detect_version_of_an_empty_path(self):
         """TypeError from detect_version() for an empty path without a network."""

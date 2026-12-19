@@ -22,6 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `HDKey.parse()`, `read_from()`, `from_base58()` and `from_string()` raise
   `HDError` for an extended key shorter than 78 bytes. They used to raise
   `IndexError`, or `ECError` when only part of the key was missing.
+- `script.address_to_scriptpubkey()` and `Script.from_address()` raise
+  `EmbitError` for a base58 address with an unknown version byte, which
+  returned `None`, and for a payload that is not 20 bytes, which returned a
+  malformed script.
+- `script.address_to_scriptpubkey()` and `Script.from_address()` raise
+  `EmbitError` for a bech32 or bech32m address whose human-readable part
+  belongs to no network in `embit.networks.NETWORKS` (`bc`, `tb`, `bcrt`), as
+  Bitcoin Core does. Such addresses, like the `tc1` ones that BIP173 and
+  BIP350 list as invalid, returned a script.
 - `ec.Signature.parse()` and `read_from()` raise `ECError` for input shorter
   than two bytes, which raised `IndexError`.
 - `HDKey.child()` and `derive()` raise `HDError` before deriving past depth
@@ -78,6 +87,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   there were no inputs, returning a transaction that serialized to other
   bytes, without them. They raise `TransactionError` now ("Superfluous witness
   record"), as Bitcoin Core does, also for the previous transactions in PSBTs.
+- `script.address_to_scriptpubkey()` accepts all-uppercase bech32 and bech32m
+  addresses, which BIP173 allows and which were rejected with `EmbitError`.
 - `bip32.detect_version()` raised `TypeError` for an empty path (`"m"` or
   `[]`) unless a network was given, because it looked the version up in the
   `network` argument instead of the detected network. It now returns the
