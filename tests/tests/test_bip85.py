@@ -1,55 +1,54 @@
+"""BIP85 tests. BIP85's test cases are read from data/vectors, see its
+README.md."""
+
 from unittest import TestCase
 from embit import bip85, bip32
-from binascii import unhexlify
+from binascii import hexlify, unhexlify
 
-ROOT = bip32.HDKey.from_string(
-    "xprv9s21ZrQH143K2LBWUUQRFXhucrQqBpKdRRxNVq2zBqsx8HVqFk2uYo8kmbaLLHRdqtQpUm98uKfu3vca1LqdGhUtyoFnCNkfmXRyPXLjbKb"
-)
+from .vectors import bip85 as bip85_cases, bip85_path
 
-VECTORS_BIP39 = [
-    (
-        12,
-        0,
-        bip85.LANGUAGES.ENGLISH,
-        "girl mad pet galaxy egg matter matrix prison refuse sense ordinary nose",
-    ),
-    (
-        18,
-        0,
-        bip85.LANGUAGES.ENGLISH,
-        "near account window bike charge season chef number sketch tomorrow excuse sniff circle vital hockey outdoor supply token",
-    ),
-    (
-        24,
-        0,
-        bip85.LANGUAGES.ENGLISH,
-        "puppy ocean match cereal symbol another shed magic wrap hammer bulb intact gadget divorce twin tonight reason outdoor destroy simple truth cigar social volcano",
-    ),
-]
+# every case of BIP85 has this root key, see test_every_case_is_read
+ROOT = bip32.HDKey.from_string(bip85_cases()[0]["MASTER BIP32 ROOT KEY"])
+LANGUAGES = {0: bip85.LANGUAGES.ENGLISH}
 
-VECTORS_WIF = [
-    (0, "Kzyv4uF39d4Jrw2W7UryTHwZr1zQVNk4dAFyqE6BuMrMh1Za7uhp"),
-]
 
-VECTORS_XPRV = [
-    (
-        0,
-        "xprv9s21ZrQH143K2srSbCSg4m4kLvPMzcWydgmKEnMmoZUurYuBuYG46c6P71UGXMzmriLzCCBvKQWBUv3vPB3m1SATMhp3uEjXHJ42jFg7myX",
-    ),
-]
-
-VECTORS_HEX = [
-    (
-        64,
-        0,
-        "492db4698cf3b73a5a24998aa3e9d7fa96275d85724a91e71aa2d645442f878555d078fd1f1f67e368976f04137b1f7a0d19232136ca50c44614af72b5582a5c",
-    ),
-]
+def cases(app_index):
+    """The cases of an application, with the indexes of their paths after
+    the application number. The tests read them, so that MicroPython frees
+    them after each one."""
+    for case in bip85_cases():
+        path = bip85_path(case["PATH"])
+        if path[0] == app_index:
+            yield case, path[1:]
 
 
 class Bip85Test(TestCase):
 
+    def test_every_case_is_read(self):
+        self.assertEqual(len(bip85_cases()), 14)
+        for case in bip85_cases():
+            self.assertEqual(case["MASTER BIP32 ROOT KEY"], ROOT.to_string())
+        self.assertEqual(
+            [len(list(cases(app))) for app in (0, 39, 2, 32, 128169)], [2, 3, 1, 1, 1]
+        )
+
     def test_derive_entropy(self):
+        """Every case's entropy, also of the applications embit doesn't
+        have. The BIP shows only the bytes that are used: the first ones,
+        but for XPRV the private key, the last 32."""
+        for case in bip85_cases():
+            path = bip85_path(case["PATH"])
+            entropy = bip85.derive_entropy(ROOT, path[0], path[1:])
+            expected = case["DERIVED ENTROPY"]
+            if path[0] == 32:
+                entropy = entropy[32:]
+            self.assertEqual(hexlify(entropy[: len(expected) // 2]).decode(), expected)
+            if "DERIVED KEY" in case:
+                key = ROOT.derive([0x80000000 + i for i in [83696968] + path])
+                self.assertEqual(hexlify(key.secret).decode(), case["DERIVED KEY"])
+
+    def test_derive_entropy_full(self):
+        """The full 64 bytes, which the BIP doesn't show for these."""
         for app_index, path, expected in [
             (
                 39,
@@ -82,9 +81,10 @@ class Bip85Test(TestCase):
         self.assertEqual(str(exc.exception), "Path elements must be less than 2^31")
 
     def test_bip39(self):
-        for num_words, index, lang, expected in VECTORS_BIP39:
+        for case, (lang, num_words, index) in cases(39):
             self.assertEqual(
-                bip85.derive_mnemonic(ROOT, num_words, index, language=lang), expected
+                bip85.derive_mnemonic(ROOT, num_words, index, language=LANGUAGES[lang]),
+                case["DERIVED BIP39 MNEMONIC"],
             )
 
     def test_bip39_fail_num_words(self):
@@ -105,17 +105,20 @@ class Bip85Test(TestCase):
             self.assertEqual(str(exc.exception), "Number of words must be 12, 18 or 24")
 
     def test_wif(self):
-        for idx, expected in VECTORS_WIF:
-            self.assertEqual(bip85.derive_wif(ROOT, idx).wif(), expected)
+        for case, (idx,) in cases(2):
+            self.assertEqual(bip85.derive_wif(ROOT, idx).wif(), case["DERIVED WIF"])
 
     def test_xprv(self):
-        for idx, expected in VECTORS_XPRV:
-            self.assertEqual(bip85.derive_xprv(ROOT, idx).to_string(), expected)
+        for case, (idx,) in cases(32):
+            self.assertEqual(
+                bip85.derive_xprv(ROOT, idx).to_string(), case["DERIVED XPRV"]
+            )
 
     def test_hex(self):
-        for num_bytes, idx, expected in VECTORS_HEX:
+        for case, (num_bytes, idx) in cases(128169):
             self.assertEqual(
-                bip85.derive_hex(ROOT, num_bytes, idx), unhexlify(expected)
+                bip85.derive_hex(ROOT, num_bytes, idx),
+                unhexlify(case["DERIVED ENTROPY"]),
             )
 
     def test_hex_fail_num_bytes_ge_64(self):
