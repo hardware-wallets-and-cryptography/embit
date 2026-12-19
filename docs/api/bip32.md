@@ -1,6 +1,6 @@
 # BIP-32 key derivation
 
-[BIP-32](https://github.com/bitcoin/bips/blob/master/bip-0032.mediawiki) defines how to derive infinite amount of keys from a single master key. This module contains an [`HDKey`](#HDKey) class that implements key derivation.
+[BIP-32](https://github.com/bitcoin/bips/blob/master/bip-0032.mediawiki) defines how to derive infinite amount of keys from a single master key. This module contains an [`HDKey`](#hdkey) class that implements key derivation.
 
 There are also a few handy functions:
 - [`parse_path(path)`](#parse_path) - converts a string like `"m/44h/18"` or `"m/44'/18"` to a list of integers.
@@ -104,7 +104,7 @@ print(root)
 
 ## String representation
 
-Base58 encoded string - see [`to_base58`](#to_base58) and [`from_base58`](#from_base58) methods.
+Base58 encoded string - see [`to_base58`](#string-representation) and [`from_base58`](#string-representation) methods.
 
 Can receive desired version bytes as an optional argument (i.e. `hd.to_string(NETWORKS['test']['Zprv'])`).
 
@@ -175,7 +175,7 @@ These properties only implement getter, so you can't change them.
 - [`derive(path)`](#derive) - derives a child using path. `path` can be a string or a list of ints. For example `"m/1h/2"`, or `[0x80000001, 2]`.
 - [`child(index, hardened=False)`](#child) - derives a child key using index `index`. `hd.child(0x80000000+index)` and `hd.child(index, hardened=True)` do the same.
 - [`to_public()`](#to_public) - for private keys only. Returns corresponding public `HDKey`.
-- [`taproot_tweak(tweak=b"")`](#taproot_tweak) - returns an `HDKey` where internal key is tweaked according to taproot rules.
+- `taproot_tweak(tweak=b"")` - returns an `HDKey` where internal key is tweaked according to taproot rules.
 
 ### `derive()`
 
