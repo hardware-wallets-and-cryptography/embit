@@ -20,10 +20,14 @@ from embit.descriptor.errors import DescriptorError, MiniscriptError
 from embit.descriptor.miniscript import Miniscript
 from embit.descriptor.taptree import TapLeaf, TapTree
 from embit.networks import NETWORKS
+from embit.psbt import PSBT, DerivationPath, InputScope, OutputScope
+from embit.psbtview import PSBTView
 from embit.script import Witness, p2wpkh
 from embit.script import address_to_scriptpubkey
 from embit.slip39 import Share, ShareSet, rs1024_create_checksum
 from embit.wordlists.slip39 import SLIP39_WORDS
+
+from .test_taproot import TAPTREE_KEYS, TAPTREE_PSBT
 
 XPUB = (
     "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Ru"
@@ -466,6 +470,40 @@ class RegressionTest(TestCase):
         self.assertEqual(hash(Witness()), hash(Witness([])))
         self.assertEqual(len(set([a, b, Witness()])), 2)
         self.assertEqual({a: 1}[b], 1)
+
+    def test_merging_scopes_keeps_the_taproot_internal_key(self):
+        """InputScope.update() and OutputScope.update() erased the Taproot
+        internal key when the merged scope had none, so PSBTView.write_to()
+        dropped it while merging a sign_with() signature stream. Bitcoin
+        Core keeps the existing key (PSBTInput::Merge, PSBTOutput::Merge)."""
+        psbt = PSBT.from_string(TAPTREE_PSBT)
+        raw = psbt.serialize()
+        self.assertIsNotNone(psbt.inputs[0].taproot_internal_key)
+        self.assertIsNotNone(psbt.outputs[1].taproot_internal_key)
+        view = PSBTView.view(BytesIO(raw))
+        sigs = BytesIO()
+        self.assertEqual(view.sign_with(TAPTREE_KEYS[0], sigs), 1)
+        sigs.seek(0)
+        extra_outputs = BytesIO()
+        for _ in psbt.outputs:
+            OutputScope().write_to(extra_outputs)
+        extra_outputs.seek(0)
+        out = BytesIO()
+        view.write_to(
+            out, extra_input_streams=[sigs], extra_output_streams=[extra_outputs]
+        )
+        merged = PSBT.parse(out.getvalue())
+        self.assertIsNotNone(merged.inputs[0].final_scriptwitness)
+        # apart from the signature, the merge changed nothing
+        merged.inputs[0].final_scriptwitness = None
+        self.assertEqual(merged.serialize(), raw)
+        # a merged scope with a key still replaces it, like the other fields
+        key = ec.PrivateKey(b"\x01" * 32).get_public_key()
+        for scope in (psbt.inputs[0], psbt.outputs[1]):
+            other = type(scope)()
+            other.taproot_internal_key = key
+            scope.update(other)
+            self.assertEqual(scope.taproot_internal_key, key)
 
     def test_descriptor_objects_compare_and_hash(self):
         """DescriptorBase.serialize() and to_string() called write_to(), which

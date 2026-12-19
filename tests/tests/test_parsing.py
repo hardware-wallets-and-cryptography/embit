@@ -28,6 +28,7 @@ from .test_psbt_versions import key_value
 
 # MicroPython's unix port has a 2 MB heap and an 80 KB stack
 MICROPYTHON = sys.implementation.name == "micropython"
+
 try:
     from time import perf_counter as clock
 except ImportError:  # MicroPython
@@ -42,6 +43,9 @@ try:
     import tracemalloc
 except ImportError:  # MicroPython
     tracemalloc = None
+
+
+# x coordinate of the generator, a valid x-only public key
 XONLY = unhexlify("79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
 
 
@@ -256,6 +260,105 @@ class ParsingTest(TestCase):
                     parse(v2(magic, count))
                 with self.assertRaises(PSBTError):
                     view(BytesIO(v2(magic, count)))
+
+    def test_taproot_leaf_hash_count_is_bounded(self):
+        # The leaf hash count of a Taproot derivation drove a loop of empty
+        # reads: 2**64 - 1 never finished and MAX_SIZE took seconds.
+        origin = b"\x01\x02\x03\x04" + bytes(4)
+        for cls, key in ((InputScope, b"\x16"), (OutputScope, b"\x07")):
+            for count in (2, compact.MAX_SIZE, compact.MAX_SIZE + 1, 2**64 - 1):
+                value = compact.to_bytes(count) + bytes(32) + origin
+                stream = BytesIO(compact.to_bytes(len(value)) + value)
+                start = clock()
+                with self.assertRaises((EmbitError, ValueError)):
+                    cls().read_value(stream, key + XONLY)
+                self.assertTrue(clock() - start < 1)
+            value = compact.to_bytes(1) + bytes(32) + origin
+            scope = cls()
+            scope.read_value(BytesIO(compact.to_bytes(len(value)) + value), key + XONLY)
+            ((leaves, der),) = scope.taproot_bip32_derivations.values()
+            self.assertEqual(leaves, [bytes(32)])
+            self.assertEqual((der.fingerprint, der.derivation), (origin[:4], [0]))
+
+    def test_psbt_keys_are_unique(self):
+        # BIP174: a PSBT with a duplicate key is invalid, and Bitcoin Core
+        # rejects it. These fields kept the first or the last value; a
+        # compressed input kept the last previous transaction.
+        derivation = b"\x00\x01\x02\x03\x04" + bytes(4)
+        prev = self.transaction()
+        compressed = {
+            "vin": TransactionInput(prev.txid(), 0),
+            "compress": CompressMode.CLEAR_ALL,
+        }
+        for cls, key, value, kwargs in (
+            (InputScope, b"\x16" + XONLY, derivation, {}),
+            (InputScope, b"\x17", XONLY, {}),
+            (InputScope, b"\x18", bytes(32), {}),
+            (OutputScope, b"\x05", XONLY, {}),
+            (OutputScope, b"\x07" + XONLY, derivation, {}),
+            (InputScope, b"\x00", prev.serialize(), compressed),
+        ):
+            field = key_value(key, value)
+            cls.read_from(BytesIO(field + b"\x00"), **kwargs)
+            with self.assertRaises(PSBTError):
+                cls.read_from(BytesIO(field + field + b"\x00"), **kwargs)
+
+    def test_psbt_derivations_have_fingerprints(self):
+        # BIP174 and BIP371: a derivation is a 4-byte fingerprint and 4 bytes
+        # per index, as Bitcoin Core requires. Values of up to 3 bytes were
+        # read as a short or empty fingerprint.
+        sec = b"\x02" + XONLY
+        xpub = HDKey.from_seed(bytes(32)).to_public()
+        tx = key_value(b"\x00", self.transaction().serialize())
+        for size in range(10):
+            value = bytes(range(1, size + 1))
+            valid = size >= 4 and size % 4 == 0
+            for cls, key, data in (
+                (InputScope, b"\x06" + sec, value),
+                (OutputScope, b"\x02" + sec, value),
+                (InputScope, b"\x16" + XONLY, b"\x00" + value),
+                (OutputScope, b"\x07" + XONLY, b"\x00" + value),
+            ):
+                stream = BytesIO(key_value(key, data) + b"\x00")
+                if valid:
+                    cls.read_from(stream)
+                    continue
+                with self.assertRaises(PSBTError):
+                    cls.read_from(stream)
+            raw = b"psbt\xff" + tx + key_value(b"\x01" + xpub.serialize(), value)
+            raw += b"\x00" * 3
+            if valid:
+                self.assertEqual(PSBT.parse(raw).xpubs[xpub].fingerprint, value[:4])
+                continue
+            with self.assertRaises(PSBTError):
+                PSBT.parse(raw)
+
+    def test_psbt_partial_signatures_are_der(self):
+        # BIP174: a partial signature is a DER signature and its sighash type,
+        # and Bitcoin Core accepts only BIP66 strict DER with a defined type.
+        # Any value was accepted.
+        key = b"\x02\x02" + XONLY
+        r = b"\x02\x01\x01"
+        der = b"\x30\x06" + r + r
+        # high S values parse, as in Core: only verification needs low S
+        high_s = b"\x30\x26" + r + b"\x02\x21\x00\x80" + bytes(31)
+        for sig in (der + b"\x01", der + b"\x83", high_s + b"\x01"):
+            scope = InputScope.read_from(BytesIO(key_value(key, sig) + b"\x00"))
+            self.assertEqual(list(scope.partial_sigs.values()), [sig])
+        for sig in (
+            b"",
+            b"\x01",
+            der,
+            der + b"\x00",
+            der + b"\x04",
+            der + b"\x84",
+            b"\x30\x07\x02\x02\x00\x01" + r + b"\x01",
+            b"\x30\x06\x02\x01\x80" + r + b"\x01",
+            der + b"\x01\x01",
+            b"\x31" + der[1:] + b"\x01",
+        ):
+            with self.assertRaises(PSBTError):
+                InputScope.read_from(BytesIO(key_value(key, sig) + b"\x00"))
 
     def test_spent_output_index_is_checked(self):
         # Bitcoin Core checks an input's output index against its

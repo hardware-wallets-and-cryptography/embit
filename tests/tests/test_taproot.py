@@ -5,6 +5,14 @@ from embit.script import p2tr, address_to_scriptpubkey
 from embit.script import Script, p2tr, p2wpkh, address_to_scriptpubkey
 from embit.descriptor import Descriptor
 from embit.psbt import DerivationPath, PSBT
+from embit.psbt import (
+    CompressMode,
+    DerivationPath,
+    InputScope,
+    OutputScope,
+    PSBT,
+    PSBTError,
+)
 from embit.psbtview import PSBTView
 from embit.ec import SchnorrSig, PublicKey
 from embit.transaction import SIGHASH
@@ -17,6 +25,7 @@ from embit.transaction import (
 )
 from io import BytesIO
 from binascii import unhexlify
+from .test_psbt_versions import key_value
 from .vectors import psbts, section
 
 KEY = "tprv8ZgxMBicQKsPf27gmh4DbQqN2K6xnXA7m7AeceqQVGkRYny3X49sgcufzbJcq4k5eaGZDMijccdDzvQga2Saqd78dKqN52QwLyqgY8apX3j"
@@ -283,6 +292,63 @@ class TaprootTest(TestCase):
             self.assertEqual(
                 inp1.final_scriptwitness, inp2.final_scriptwitness
             )  # test psbt and psbtview give the same results
+
+    def test_taproot_input_field_sizes(self):
+        """BIP371 signatures are 64 or 65 bytes, and a leaf script is keyed by
+        a BIP341 control block of 33 + 32m bytes (m <= 128) and ends with its
+        leaf version. Any size used to be accepted."""
+        xonly = unhexlify(
+            "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        )
+        script_sig_key = b"\x14" + xonly + bytes(32)
+        cases = []
+        for size, valid in ((64, True), (65, True), (0, False), (63, False)):
+            cases.append((b"\x13", bytes(size), valid))
+            cases.append((script_sig_key, bytes(size), valid))
+        cases.append((script_sig_key, bytes(66), False))
+        for size, valid in (
+            (33, True),
+            (65, True),
+            (33 + 32 * 128, True),
+            (0, False),
+            (32, False),
+            (34, False),
+            (96, False),
+            (98, False),
+            (33 + 32 * 129, False),
+        ):
+            cases.append((b"\x15" + bytes(size), b"\x51\xc0", valid))
+        cases.append((b"\x15" + bytes(33), b"", False))
+        for key, value, valid in cases:
+            data = key_value(key, value) + b"\x00"
+            if valid:
+                InputScope.read_from(BytesIO(data))
+            else:
+                with self.assertRaises(PSBTError):
+                    InputScope.read_from(BytesIO(data))
+
+    def test_taproot_internal_key_and_merkle_root_fields(self):
+        """BIP371's PSBT_IN_TAP_INTERNAL_KEY, PSBT_IN_TAP_MERKLE_ROOT and
+        PSBT_OUT_TAP_INTERNAL_KEY keys have no key data, and the Merkle root
+        is a 32-byte hash. Key data and roots of any size were accepted."""
+        xonly = unhexlify(
+            "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        )
+        for cls, key, value in (
+            (InputScope, b"\x17", xonly),
+            (InputScope, b"\x18", bytes(range(32))),
+            (OutputScope, b"\x05", xonly),
+        ):
+            scope = cls.read_from(BytesIO(key_value(key, value) + b"\x00"))
+            self.assertEqual(scope.serialize(), key_value(key, value) + b"\x00")
+            for extra in (b"\x00", xonly):
+                data = key_value(key + extra, value) + b"\x00"
+                with self.assertRaises(PSBTError):
+                    cls.read_from(BytesIO(data))
+        for size in (0, 31, 33, 64):
+            data = key_value(b"\x18", bytes(size)) + b"\x00"
+            with self.assertRaises(PSBTError):
+                InputScope.read_from(BytesIO(data))
 
     def test_single_sighash_needs_an_output(self):
         """BIP341 fails SIGHASH_SINGLE when no output has the input's index;

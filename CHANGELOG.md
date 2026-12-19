@@ -139,6 +139,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   timestamp of at least 500000000 and `PSBT_IN_REQUIRED_HEIGHT_LOCKTIME` a
   4-byte block height from 1 to 499999999, as BIP370 and Bitcoin Core require.
   Any value was kept as an unknown field before.
+- PSBT inputs raise `PSBTError` in `PSBT.parse()` and
+  `PSBTView.input()` for a `PSBT_IN_TAP_KEY_SIG` or `PSBT_IN_TAP_SCRIPT_SIG`
+  signature that is not 64 or 65 bytes, and for a `PSBT_IN_TAP_LEAF_SCRIPT`
+  whose control block is not 33 + 32m bytes with m at most 128 or whose value
+  lacks the leaf version (BIP371, BIP341). Such fields were accepted. Malformed
+  control blocks that used to fail later with another error, such as `ECError`,
+  now raise `PSBTError`.
+- PSBT inputs raise `PSBTError` in `PSBT.parse()` and
+  `PSBTView.input()` for a `PSBT_IN_TAP_INTERNAL_KEY` or
+  `PSBT_IN_TAP_MERKLE_ROOT` key with key data and for a Merkle root that is
+  not 32 bytes, and outputs in `PSBT.parse()` and `PSBTView.output()` for a
+  `PSBT_OUT_TAP_INTERNAL_KEY` key with key data, as BIP371 and Bitcoin Core
+  require. Such fields were accepted.
+- PSBT inputs and outputs raise `PSBTError` in `PSBT.parse()`,
+  `PSBTView.input()` and `PSBTView.output()` for a second
+  `PSBT_IN_TAP_BIP32_DERIVATION`, `PSBT_IN_TAP_INTERNAL_KEY`,
+  `PSBT_IN_TAP_MERKLE_ROOT`, `PSBT_OUT_TAP_INTERNAL_KEY` or
+  `PSBT_OUT_TAP_BIP32_DERIVATION` with the same key, and compressed inputs for
+  a second `PSBT_IN_NON_WITNESS_UTXO`, as BIP174 and Bitcoin Core require.
+  The first or the last value was kept.
+- PSBTs raise `PSBTError` for a BIP32 derivation shorter than its
+  4-byte fingerprint, as BIP174, BIP371 and Bitcoin Core require: in
+  `PSBT.parse()` for `PSBT_GLOBAL_XPUB`, and in `PSBT.parse()`,
+  `PSBTView.input()` and `PSBTView.output()` for `PSBT_IN_BIP32_DERIVATION`,
+  `PSBT_OUT_BIP32_DERIVATION` and the origin in `PSBT_IN_TAP_BIP32_DERIVATION`
+  and `PSBT_OUT_TAP_BIP32_DERIVATION`. Such values were read as a fingerprint
+  of 0 to 3 bytes.
+- PSBT inputs raise `PSBTError` in `PSBT.parse()` and
+  `PSBTView.input()` for a `PSBT_IN_PARTIAL_SIG` that is not a BIP66 strict
+  DER signature followed by a defined sighash type, as Bitcoin Core requires.
+  Any value was accepted. Signatures with a high S value still parse, as in
+  Core.
 - `InputScope.utxo`, `script_pubkey` and `is_taproot`, `PSBT.utxo()`, and
   `PSBT.fee()` and `PSBT.sign_with()` with `verify_utxos=False` raise
   `PSBTError` for an input whose output index is past the outputs of its
@@ -216,6 +248,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transaction serialized with witnesses, which BIP174 forbids, was accepted.
   It is read without witnesses now, as `PSBTView` already did; data after it
   raises `PSBTError` instead of `EmbitError`.
+- A Taproot BIP32 derivation in a PSBT input or output could declare up to
+  2^64 - 1 leaf hashes and keep parsing in a loop of empty reads. Parsing now
+  stops with `PSBTError` at the first missing hash.
 - `Descriptor.script_pubkey()`, `address()`, `witness_script()` and
   `redeem_script()` ignored a fixed derivation path after an extended key, so
   `wpkh(xpub/0/5)` gave the address of the xpub itself (BIP380 key
@@ -243,6 +278,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hashed the list of items, so witnesses could not go in sets or be dict
   keys. A witness hashes its serialization now, like every embit object, so
   equal witnesses have equal hashes.
+- `InputScope.update()` and `OutputScope.update()` replaced the Taproot
+  internal key with the other scope's even when it had none, so
+  `PSBTView.write_to()` dropped `PSBT_IN_TAP_INTERNAL_KEY` from every input
+  it merged a `sign_with()` signature stream into (`extra_input_streams`),
+  and `PSBT_OUT_TAP_INTERNAL_KEY` from outputs merged with
+  `extra_output_streams`; `PSBTView.sign_input()` dropped it from the scope
+  it merged `extra_scope_data` into. A scope without an internal key now
+  keeps the existing one, as Bitcoin Core's PSBT merge does.
 - `==`, `hash()` and `serialize()` raised `NotImplementedError` for
   `Descriptor`, `Miniscript`, `TapTree` and `Number` objects, and
   `to_string()` did for the last three: `DescriptorBase` built them on a

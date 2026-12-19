@@ -128,6 +128,47 @@ def _check_required_locktime(key: bytes, value: bytes):
         raise PSBTError("Invalid required locktime")
 
 
+def _check_taproot_sig(value: bytes):
+    """BIP371: a Schnorr signature, with or without a sighash type byte."""
+    if len(value) != 64 and len(value) != 65:
+        raise PSBTError("Invalid taproot signature length")
+
+
+def _check_partial_sig(sig: bytes):
+    """BIP174: a DER signature and its sighash type, checked as Bitcoin Core's
+    CheckSignatureEncoding() with DERSIG and STRICTENC: BIP66 strict DER and a
+    defined sighash type. High S values are allowed, as in Core."""
+    n = len(sig)
+    # 30 <len> 02 <len R> <R> 02 <len S> <S> <sighash>
+    valid = 9 <= n <= 73 and sig[0] == 0x30 and sig[1] == n - 3
+    if valid:
+        len_r = sig[3]
+        valid = 5 + len_r < n and len_r + sig[5 + len_r] + 7 == n
+    if valid:
+        for start, length in ((4, len_r), (6 + len_r, sig[5 + len_r])):
+            # a positive integer in its shortest encoding
+            if sig[start - 2] != 0x02 or length == 0 or sig[start] & 0x80:
+                valid = False
+            elif length > 1 and sig[start] == 0 and not sig[start + 1] & 0x80:
+                valid = False
+    # SIGHASH_ALL, NONE or SINGLE, with or without ANYONECANPAY
+    if not valid or (sig[-1] & 0x7F) not in (1, 2, 3):
+        raise PSBTError("Invalid partial signature encoding")
+
+
+def _read_tap_derivation(value: bytes):
+    """Parses a Taproot BIP32 derivation value: (leaf hashes, DerivationPath)."""
+    stream = BytesIO(value)
+    leaf_hashes = []
+    # every hash is read before the next one, so the count can't exceed the value
+    for _ in range(compact.read_size(stream)):
+        leaf = stream.read(32)
+        if len(leaf) != 32:
+            raise PSBTError("Invalid length of taproot leaf hashes")
+        leaf_hashes.append(leaf)
+    return leaf_hashes, DerivationPath.read_from(stream)
+
+
 class DerivationPath(EmbitBase):
     def __init__(self, fingerprint: bytes, derivation: list):
         self.fingerprint = fingerprint
@@ -141,14 +182,17 @@ class DerivationPath(EmbitBase):
 
     @classmethod
     def read_from(cls, stream):
+        # BIP174: a 4-byte fingerprint and 4 bytes per index
         fingerprint = stream.read(4)
+        if len(fingerprint) != 4:
+            raise PSBTError("Invalid derivation path length")
         derivation = []
         while True:
             r = stream.read(4)
             if len(r) == 0:
                 break
             if len(r) < 4:
-                raise PSBTError("Invalid length")
+                raise PSBTError("Invalid derivation path length")
             derivation.append(int.from_bytes(r, "little"))
         return cls(fingerprint, derivation)
 
@@ -285,7 +329,8 @@ class InputScope(PSBTScope):
         self.witness_script = other.witness_script or self.witness_script
         self.bip32_derivations.update(other.bip32_derivations)
         self.taproot_bip32_derivations.update(other.taproot_bip32_derivations)
-        self.taproot_internal_key = other.taproot_internal_key
+        if other.taproot_internal_key is not None:
+            self.taproot_internal_key = other.taproot_internal_key
         self.taproot_merkle_root = other.taproot_merkle_root or self.taproot_merkle_root
         self.taproot_key_sig = other.taproot_key_sig or self.taproot_key_sig
         self.taproot_sigs.update(other.taproot_sigs)
@@ -359,7 +404,8 @@ class InputScope(PSBTScope):
         if k[0] == 0x00:
             if len(k) != 1:
                 raise PSBTError("Invalid non-witness utxo key")
-            elif self.non_witness_utxo is not None:
+            # compressed, only its output and hash are kept
+            elif self.non_witness_utxo is not None or self._txhash is not None:
                 raise PSBTError("Duplicated utxo value")
             else:
                 length = compact.read_size(stream)
@@ -395,6 +441,7 @@ class InputScope(PSBTScope):
             if pub in self.partial_sigs:
                 raise PSBTError("Duplicated partial sig")
             else:
+                _check_partial_sig(v)
                 self.partial_sigs[pub] = v
         # hash type
         elif k[0] == 0x03:
@@ -468,6 +515,7 @@ class InputScope(PSBTScope):
                 raise PSBTError("Invalid taproot key signature key")
             if self.taproot_key_sig is not None:
                 raise PSBTError("Duplicated taproot key signature")
+            _check_taproot_sig(v)
             self.taproot_key_sig = v
 
         # PSBT_IN_TAP_SCRIPT_SIG
@@ -478,11 +526,19 @@ class InputScope(PSBTScope):
             leaf = k[33:]
             if (pub, leaf) in self.taproot_sigs:
                 raise PSBTError("Duplicated taproot sig")
+            _check_taproot_sig(v)
             self.taproot_sigs[(pub, leaf)] = v
 
         # PSBT_IN_TAP_LEAF_SCRIPT
         elif k[0] == 0x15:
             control_block = k[1:]
+            # BIP341: 33 + 32m bytes for a Merkle path of m <= 128 hashes
+            size = len(control_block)
+            if size < 33 or size > 33 + 32 * 128 or (size - 33) % 32:
+                raise PSBTError("Invalid taproot control block length")
+            # the script is followed by its leaf version
+            if len(v) == 0:
+                raise PSBTError("Missing taproot leaf version")
             if control_block in self.taproot_scripts:
                 raise PSBTError("Duplicated taproot script")
             self.taproot_scripts[control_block] = v
@@ -490,21 +546,26 @@ class InputScope(PSBTScope):
         # PSBT_IN_TAP_BIP32_DERIVATION
         elif k[0] == 0x16:
             pub = ec.PublicKey.from_xonly(k[1:])
-            if pub not in self.taproot_bip32_derivations:
-                b = BytesIO(v)
-                num_leaf_hashes = compact.read_from(b)
-                leaf_hashes = [b.read(32) for i in range(num_leaf_hashes)]
-                if not all([len(leaf) == 32 for leaf in leaf_hashes]):
-                    raise PSBTError("Invalid length of taproot leaf hashes")
-                der = DerivationPath.read_from(b)
-                self.taproot_bip32_derivations[pub] = (leaf_hashes, der)
+            if pub in self.taproot_bip32_derivations:
+                raise PSBTError("Duplicated taproot derivation path")
+            self.taproot_bip32_derivations[pub] = _read_tap_derivation(v)
 
         # PSBT_IN_TAP_INTERNAL_KEY
         elif k[0] == 0x17:
+            if len(k) != 1:
+                raise PSBTError("Invalid taproot internal key key")
+            if self.taproot_internal_key is not None:
+                raise PSBTError("Duplicated taproot internal key")
             self.taproot_internal_key = ec.PublicKey.from_xonly(v)
 
         # PSBT_IN_TAP_MERKLE_ROOT
         elif k[0] == 0x18:
+            if len(k) != 1:
+                raise PSBTError("Invalid taproot merkle root key")
+            if self.taproot_merkle_root is not None:
+                raise PSBTError("Duplicated taproot merkle root")
+            if len(v) != 32:
+                raise PSBTError("Invalid taproot merkle root length")
             self.taproot_merkle_root = v
 
         else:
@@ -641,7 +702,8 @@ class OutputScope(PSBTScope):
         self.witness_script = other.witness_script or self.witness_script
         self.bip32_derivations.update(other.bip32_derivations)
         self.taproot_bip32_derivations.update(other.taproot_bip32_derivations)
-        self.taproot_internal_key = other.taproot_internal_key
+        if other.taproot_internal_key is not None:
+            self.taproot_internal_key = other.taproot_internal_key
 
     @property
     def vout(self):
@@ -693,19 +755,18 @@ class OutputScope(PSBTScope):
 
         # PSBT_OUT_TAP_INTERNAL_KEY
         elif k[0] == 0x05:
+            if len(k) != 1:
+                raise PSBTError("Invalid taproot internal key key")
+            if self.taproot_internal_key is not None:
+                raise PSBTError("Duplicated taproot internal key")
             self.taproot_internal_key = ec.PublicKey.from_xonly(v)
 
         # PSBT_OUT_TAP_BIP32_DERIVATION
         elif k[0] == 0x07:
             pub = ec.PublicKey.from_xonly(k[1:])
-            if pub not in self.taproot_bip32_derivations:
-                b = BytesIO(v)
-                num_leaf_hashes = compact.read_from(b)
-                leaf_hashes = [b.read(32) for i in range(num_leaf_hashes)]
-                if not all([len(leaf) == 32 for leaf in leaf_hashes]):
-                    raise PSBTError("Invalid length of taproot leaf hashes")
-                der = DerivationPath.read_from(b)
-                self.taproot_bip32_derivations[pub] = (leaf_hashes, der)
+            if pub in self.taproot_bip32_derivations:
+                raise PSBTError("Duplicated taproot derivation path")
+            self.taproot_bip32_derivations[pub] = _read_tap_derivation(v)
 
         else:
             if k in self.unknown:
