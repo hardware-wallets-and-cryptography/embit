@@ -23,6 +23,7 @@ from embit.networks import NETWORKS
 from embit.psbt import PSBT, DerivationPath, InputScope, OutputScope
 from embit.psbtview import PSBTView
 from embit.script import Witness, p2wpkh
+from embit.transaction import Transaction, TransactionInput, TransactionOutput
 from embit.script import address_to_scriptpubkey
 from embit.slip39 import Share, ShareSet, rs1024_create_checksum
 from embit.wordlists.slip39 import SLIP39_WORDS
@@ -470,6 +471,80 @@ class RegressionTest(TestCase):
         self.assertEqual(hash(Witness()), hash(Witness([])))
         self.assertEqual(len(set([a, b, Witness()])), 2)
         self.assertEqual({a: 1}[b], 1)
+
+    def test_descriptor_key_signs_its_own_input(self):
+        """PSBT.sign_with() and PSBTView.sign_with() raised AttributeError
+        for an extended private descriptor key whose own public key is in
+        the input's script: they called sign() on the descriptor key."""
+        key = HDKey.from_seed(bytes(range(32))).derive([0])
+        spk = p2wpkh(key)
+        prev = Transaction(
+            vin=[TransactionInput(b"\x01" * 32, 0)],
+            vout=[TransactionOutput(10000, spk)],
+        )
+        psbt = PSBT(
+            Transaction(
+                vin=[TransactionInput(prev.txid(), 0)],
+                vout=[TransactionOutput(9000, spk)],
+            )
+        )
+        psbt.inputs[0].non_witness_utxo = prev
+        raw = psbt.serialize()
+        desc = Descriptor.from_string("wpkh(%s)" % key.to_base58())
+        expected = PSBT.parse(raw)
+        self.assertEqual(expected.sign_with(key), 1)
+        expected_stream = BytesIO()
+        self.assertEqual(PSBTView.view(BytesIO(raw)).sign_with(key, expected_stream), 1)
+        for signer in (desc, desc.keys[0], Key.from_string(key.to_base58())):
+            signed = PSBT.parse(raw)
+            self.assertEqual(signed.sign_with(signer), 1)
+            self.assertEqual(
+                signed.inputs[0].partial_sigs, expected.inputs[0].partial_sigs
+            )
+            stream = BytesIO()
+            self.assertEqual(PSBTView.view(BytesIO(raw)).sign_with(signer, stream), 1)
+            self.assertEqual(stream.getvalue(), expected_stream.getvalue())
+
+    def test_signature_count_matches_signatures_added(self):
+        """sign_with() counted one signature twice when the signer's own key,
+        in the input's script, was also listed in its derivations (the
+        signer's fingerprint with an empty path, or a descriptor key's
+        origin): it signed as the root and again as the derived key."""
+        root = HDKey.from_seed(bytes(range(32)))
+        child = root.derive([0])
+        origin = "[%s/0]" % hexlify(root.my_fingerprint).decode()
+        for key, signer, path in (
+            (root, root, []),
+            (child, Key.from_string(origin + child.to_base58()), [0]),
+        ):
+            spk = p2wpkh(key)
+            prev = Transaction(
+                vin=[TransactionInput(b"\x01" * 32, 0)],
+                vout=[TransactionOutput(10000, spk)],
+            )
+            psbt = PSBT(
+                Transaction(
+                    vin=[TransactionInput(prev.txid(), 0)],
+                    vout=[TransactionOutput(9000, spk)],
+                )
+            )
+            psbt.inputs[0].non_witness_utxo = prev
+            pub = key.get_public_key()
+            psbt.inputs[0].bip32_derivations[pub] = DerivationPath(
+                root.my_fingerprint, path
+            )
+            raw = psbt.serialize()
+            signed = PSBT.parse(raw)
+            self.assertEqual(signed.sign_with(signer), 1)
+            self.assertEqual(list(signed.inputs[0].partial_sigs), [pub])
+            stream = BytesIO()
+            self.assertEqual(PSBTView.view(BytesIO(raw)).sign_with(signer, stream), 1)
+            # the stream holds the one partial signature and the separator
+            sig = signed.inputs[0].partial_sigs[pub]
+            self.assertEqual(
+                stream.getvalue(),
+                bytes([34, 2]) + pub.sec() + bytes([len(sig)]) + sig + b"\x00",
+            )
 
     def test_merging_scopes_keeps_the_taproot_internal_key(self):
         """InputScope.update() and OutputScope.update() erased the Taproot
