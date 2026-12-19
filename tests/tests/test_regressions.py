@@ -14,6 +14,8 @@ from embit.descriptor import Descriptor
 from embit.networks import NETWORKS
 from embit.script import Witness, p2wpkh
 from embit.script import address_to_scriptpubkey
+from embit.slip39 import Share, ShareSet, rs1024_create_checksum
+from embit.wordlists.slip39 import SLIP39_WORDS
 
 XPUB = (
     "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Ru"
@@ -111,6 +113,81 @@ class RegressionTest(TestCase):
             for hrp in ("tc", "ltc", "ex"):
                 with self.assertRaises(EmbitError):
                     address_to_scriptpubkey(bech32.encode(hrp, ver, prog))
+
+    def test_slip39_share_length(self):
+        """Shares with a valid checksum but too few words raised IndexError,
+        more than 8 bits of padding were accepted and bad padding raised
+        SyntaxError."""
+        share = (
+            "duckling enlarge academic academic agency result length solution "
+            "fridge kidney coal piece deal husband erode duke ajar critical "
+            "decision keyboard"
+        )
+        self.assertEqual(Share.parse(share).mnemonic(), share)
+        data = [SLIP39_WORDS.index(w) for w in share.split()[:-3]]
+
+        def mnemonic(data):
+            indices = data + rs1024_create_checksum(b"shamir", data)
+            return " ".join(SLIP39_WORDS[i] for i in indices)
+
+        for bad in (
+            [],
+            data[:4],
+            data[:-1],
+            # a zero word: valid padding bits, but 12 of them
+            data[:4] + [0] + data[4:],
+            # a non-zero padding bit
+            data[:4] + [data[4] | 512] + data[5:],
+        ):
+            with self.assertRaises(ValueError):
+                Share.parse(mnemonic(bad))
+
+    def test_slip39_share_set(self):
+        """An empty share list and a group index at or above the group count
+        raised IndexError; shares of different secrets raised TypeError."""
+        share = Share.parse(
+            "duckling enlarge academic academic agency result length solution "
+            "fridge kidney coal piece deal husband erode duke ajar critical "
+            "decision keyboard"
+        )
+        with self.assertRaises(ValueError):
+            ShareSet.recover_mnemonic([])
+        # 1-of-1 group 5 of a 1-of-2 group split: a valid x coordinate
+        moved = Share(
+            share.share_bit_length, share.id, share.exponent, 5, 1, 2, 0, 1, share.value
+        )
+        self.assertEqual(
+            ShareSet.recover_mnemonic([moved.mnemonic()]),
+            ShareSet.recover_mnemonic([share.mnemonic()]),
+        )
+        other = Share(
+            share.share_bit_length,
+            share.id ^ 1,
+            share.exponent,
+            1,
+            2,
+            2,
+            0,
+            1,
+            share.value,
+        )
+        mine = Share(
+            share.share_bit_length, share.id, share.exponent, 0, 2, 2, 0, 1, share.value
+        )
+        with self.assertRaises(ValueError):
+            ShareSet.recover_mnemonic([mine.mnemonic(), other.mnemonic()])
+
+    def test_slip39_share_without_padding(self):
+        """mnemonic() added 10 bits of padding to 160-bit shares, which need
+        none, and produced 24 words that don't parse back."""
+        data = [5, 6, 7, 8] + [i * 37 % 1024 for i in range(16)]
+        share = " ".join(
+            SLIP39_WORDS[i] for i in data + rs1024_create_checksum(b"shamir", data)
+        )
+        parsed = Share.parse(share)
+        self.assertEqual(parsed.share_bit_length, 160)
+        self.assertEqual(parsed.mnemonic(), share)
+        self.assertEqual(Share.parse(parsed.mnemonic()).value, parsed.value)
 
     def test_detect_version_of_an_empty_path(self):
         """TypeError from detect_version() for an empty path without a network."""

@@ -22,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `HDKey.parse()`, `read_from()`, `from_base58()` and `from_string()` raise
   `HDError` for an extended key shorter than 78 bytes. They used to raise
   `IndexError`, or `ECError` when only part of the key was missing.
+- `slip39.Share.parse()` raises `ValueError` instead of `SyntaxError` for
+  non-zero padding bits, and `ValueError` for shares shorter than 20 words
+  (which raised `IndexError`) or with more than 8 bits of padding (which were
+  accepted), as SLIP-0039 requires.
+- `slip39.ShareSet` and `ShareSet.recover_mnemonic()` raise `ValueError`
+  instead of `TypeError` for shares with different identifiers or iteration
+  exponents, and `ValueError` for an empty list of shares, which raised
+  `IndexError`.
 - `script.address_to_scriptpubkey()` and `Script.from_address()` raise
   `EmbitError` for a base58 address with an unknown version byte, which
   returned `None`, and for a payload that is not 20 bytes, which returned a
@@ -82,11 +90,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   vectors pass now. `Transaction.sighash_taproot()` also raises
   `TransactionError` instead of `IndexError` for `SIGHASH_SINGLE` without an
   output at the input's index.
+- `slip39.Share.mnemonic()` padded 160- and 240-bit shares, whose value needs
+  no padding, with an extra 10-bit word, producing a mnemonic that does not
+  parse. The 128- and 256-bit shares that `ShareSet.generate_shares()` creates
+  are unchanged.
 - `Transaction.parse()`, `read_from()` and `read_vout()` accepted the witness
   serialization (marker and flag) when every input's witness was empty or
   there were no inputs, returning a transaction that serialized to other
   bytes, without them. They raise `TransactionError` now ("Superfluous witness
   record"), as Bitcoin Core does, also for the previous transactions in PSBTs.
+- `slip39.ShareSet.recover()` raised `IndexError` for a share whose group
+  index is not below the group count. The group index is the share's x
+  coordinate, which the SLIP-0039 reference implementation accepts.
 - `script.address_to_scriptpubkey()` accepts all-uppercase bech32 and bech32m
   addresses, which BIP173 allows and which were rejected with `EmbitError`.
 - `bip32.detect_version()` raised `TypeError` for an empty path (`"m"` or
