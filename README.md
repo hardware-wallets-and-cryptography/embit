@@ -211,10 +211,12 @@ The suite includes `tests/tests/test_fuzz.py`, which mutates the test fixtures
 and the official test vectors and checks that the parsers of untrusted input
 raise only `EmbitError` or `ValueError`, return usable results and take less
 than a second per input. It runs 3000 mutants per parser; `EMBIT_FUZZ_ITERS`
-sets another number and `EMBIT_FUZZ_SEED` another deterministic run:
+sets another number and `EMBIT_FUZZ_SEED` another deterministic run. The
+coverage threshold in `pyproject.toml` applies to every pytest run, so a run of
+some of the test files needs `--no-cov`:
 
 ```sh
-EMBIT_FUZZ_ITERS=200000 pytest tests/tests/test_fuzz.py
+EMBIT_FUZZ_ITERS=200000 pytest --no-cov tests/tests/test_fuzz.py
 ```
 
 ### Build custom MicroPython 1.12:

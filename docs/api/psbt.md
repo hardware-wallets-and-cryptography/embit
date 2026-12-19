@@ -250,6 +250,6 @@ no earlier signatures.
 From the repository root, after installing the development dependencies:
 
 ```sh
-python -m pytest tests/tests/test_psbt.py tests/tests/test_psbtview.py \
+python -m pytest --no-cov tests/tests/test_psbt.py tests/tests/test_psbtview.py \
   tests/tests/test_taproot.py tests/tests/test_psbt_versions.py
 ```

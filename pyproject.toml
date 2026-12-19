@@ -89,9 +89,15 @@ testpaths = [
 ]
 
 [tool.coverage.run]
+branch = true
 omit = [
     "*/liquid/*",
 ]
+
+[tool.coverage.report]
+# the pure-Python total of lines and branches minus 1; pytest-cov applies it to
+# every run, so a run of a subset of the tests needs --no-cov
+fail_under = 81
 
 [tool.mypy]
 mypy_path = "src"
