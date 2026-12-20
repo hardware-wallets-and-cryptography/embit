@@ -2,9 +2,9 @@
 
 This module defines raw Bitcoin transactions as they appear on Bitcoin Blockchain. For the majority of wallet-specific operations it's much more convenient to use [`PSBT`](./psbt.md) that include extra metadata required for signing and parsing.
 
-The module also includes [`SIGHASH`](#SIGHASH) constants that define what parts of the transaction are covered by the signature when calculating hash for signing.
+The module also includes [`SIGHASH`](#sighash) constants that define what parts of the transaction are covered by the signature when calculating hash for signing.
 
-Defined classes: [`Transaction`](#Transaction), [`TransactionInput`](#TransactionInput), [`TransactionOutput`](#TransactionOutput).
+Defined classes: [`Transaction`](#transaction), [`TransactionInput`](#transactioninput), [`TransactionOutput`](#transactionoutput).
 
 All `Transaction*` classes use hex encoding as string representation. They can also be parsed from byte array or byte stream. Read the [basics](README.md#basics) to learn how it works.
 
@@ -69,7 +69,7 @@ tx = Transaction(vin=vin, vout=vout)
 print(tx) # will print hex unsigned transaction we just constructed
 ```
 
-For signing examples check [Transaction Methods](#Methods).
+For signing examples check [Transaction Methods](#methods).
 
 # `SIGHASH`
 
@@ -142,7 +142,7 @@ Legacy sighash only needs information about the scriptpubkey of the output it is
 
 - `input_index: int` - index of the input that you want to sign
 - `script_pubkey: script.Script` - script pubkey of the output this input is spending
-- `sighash = SIGHASH.ALL` - what sighash to use, for more info see [`SIGHASH`](#SIGHASH) section
+- `sighash = SIGHASH.ALL` - what sighash to use, for more info see [`SIGHASH`](#sighash) section
 
 **Returns**
 
@@ -192,7 +192,7 @@ Segwit sighash needs information about the scriptpubkey and the amount of the ou
 - `input_index: int` - index of the input that you want to sign
 - `script_pubkey: script.Script` - script pubkey of the output this input is spending
 - `value: int` - value of the output this input is spending in satoshi
-- `sighash = SIGHASH.ALL` - what sighash to use, for more info see [`SIGHASH`](#SIGHASH) section
+- `sighash = SIGHASH.ALL` - what sighash to use, for more info see [`SIGHASH`](#sighash) section
 
 **Returns**
 
@@ -248,7 +248,7 @@ Taproot sighash needs information about ALL scriptpubkeys and amounts of the out
 - `input_index: int` - index of the input that you want to sign
 - `script_pubkeys: list(script.Script)` - list of all script pubkeys of the outputs this transaction is spending
 - `values: list(int)` - list of all values of the outputs this transaction is spending in satoshi
-- `sighash = SIGHASH.DEFAULT` - what sighash to use, for more info see [`SIGHASH`](#SIGHASH) section
+- `sighash = SIGHASH.DEFAULT` - what sighash to use, for more info see [`SIGHASH`](#sighash) section
 
 **Returns**
 
