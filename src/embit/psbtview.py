@@ -243,7 +243,7 @@ class PSBTView:
     Either version should be 2 or tx_offset should be int, otherwise you get an error
     """
 
-    # for subclasses like PSET
+    # subclasses can override these
     MAGIC = b"psbt\xff"
     PSBTIN_CLS = InputScope
     PSBTOUT_CLS = OutputScope
@@ -429,7 +429,6 @@ class PSBTView:
             self.stream, vout=vout, compress=compress, version=self.version
         )
 
-    # compress is not used here, but may be used by subclasses (liquid)
     def vin(self, i, compress=None):
         if i < 0 or i >= self.num_inputs:
             raise PSBTError("Invalid input index")
@@ -450,7 +449,7 @@ class PSBTView:
 
         return TransactionInput(txid, vout, sequence=sequence)
 
-    # compress is not used here, but may be used by subclasses (liquid)
+    # compress is not used here, but subclasses may use it
     def vout(self, i, compress=None):
         if i < 0 or i >= self.num_outputs:
             raise PSBTError("Invalid output index")

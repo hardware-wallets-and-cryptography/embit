@@ -9,12 +9,6 @@ from embit import compact
 from embit.base import EmbitError
 from embit.psbt import CompressMode, InputScope, PSBT, PSBTError
 from embit.psbtview import GlobalTransactionView, PSBTView
-from embit.liquid.psetview import GlobalLTransactionView
-from embit.liquid.transaction import (
-    LTransaction,
-    LTransactionInput,
-    LTransactionOutput,
-)
 from embit.script import Script, Witness
 from embit.transaction import (
     Transaction,
@@ -466,25 +460,6 @@ class ParsingTest(TestCase):
             PSBT.parse(payload)
         with self.assertRaises(PSBTError):
             PSBTView.view(BytesIO(payload))
-
-    def test_liquid_global_tx_scriptsig_must_be_empty(self):
-        asset = bytes([1]) + bytes(range(32))
-        for script_sig, ok in ((b"", True), (b"\x51", False)):
-            tx = LTransaction(
-                vin=[LTransactionInput(bytes(range(32)), 1, Script(script_sig))],
-                vout=[LTransactionOutput(asset, 42, Script(b"\x51"))],
-            )
-            raw = tx.serialize()
-            view = GlobalLTransactionView(BytesIO(raw), 0, len(raw))
-            if ok:
-                self.assertEqual(view.num_vout, 1)
-                self.assertEqual(view.vout(0).value, 42)
-                self.assertEqual(view.vin(0).serialize(), tx.vin[0].serialize())
-            else:
-                for access in (lambda v: v.num_vout, lambda v: v.vin(0)):
-                    view = GlobalLTransactionView(BytesIO(raw), 0, len(raw))
-                    with self.assertRaises(PSBTError):
-                        access(view)
 
     def test_bounded_view_short_reads_and_output_length(self):
         raw = self.transaction().serialize()

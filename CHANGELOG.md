@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-20
+
+### Removed
+
+- Liquid support: embit is Bitcoin-only. The `embit.liquid` package and all
+  its modules (`addresses`, `blech32`, `blip32`, `descriptor`, `finalizer`,
+  `networks`, `pset`, `psetview`, `slip77`, `transaction`) are gone, and with
+  them PSET, confidential transactions, blinded descriptors and Liquid
+  addresses. Code that imports from `embit.liquid` fails with `ImportError`;
+  for example, import `ser_string` from `embit.psbt` instead of
+  `embit.liquid.psetview`.
+- The secp256k1-zkp functions of the ctypes backend. Only Liquid used them, so
+  embit no longer needs a zkp-enabled libsecp256k1 build. A standard
+  libsecp256k1 is enough. Removed:
+  - generator: `generator_parse()`, `generator_generate()`,
+    `generator_generate_blinded()`, `generator_serialize()`
+  - Pedersen commitment: `pedersen_commitment_parse()`,
+    `pedersen_commitment_serialize()`, `pedersen_commit()`,
+    `pedersen_blind_generator_blind_sum()`, `pedersen_verify_tally()`
+  - rangeproof: `rangeproof_rewind()`, `rangeproof_verify()`,
+    `rangeproof_sign()`
+  - surjectionproof: `surjectionproof_initialize()`,
+    `surjectionproof_generate()`, `surjectionproof_verify()`,
+    `surjectionproof_serialize()`, `surjectionproof_parse()`
+- Library selection in the ctypes backend: when several libsecp256k1 builds are
+  installed, embit no longer picks the one that exports the zkp functions.
+
 ## [0.8.2] - 2026-08-08
 
 ### Changed
