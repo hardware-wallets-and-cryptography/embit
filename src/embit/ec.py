@@ -232,7 +232,12 @@ class PrivateKey(EmbitKey):
         return sig
 
     def schnorr_sign(self, msg_hash) -> SchnorrSig:
-        return SchnorrSig(secp256k1.schnorrsig_sign(msg_hash, self._secret))
+        # BIP340 aux data of 32 zero bytes, passed explicitly: libsecp256k1
+        # skips the aux step when none is given, some builds (the f469-disco
+        # secp256k1 module) so with None, and the backends would then differ
+        return SchnorrSig(
+            secp256k1.schnorrsig_sign(msg_hash, self._secret, None, bytes(32))
+        )
 
     def verify(self, sig, msg_hash) -> bool:
         return self.get_public_key().verify(sig, msg_hash)

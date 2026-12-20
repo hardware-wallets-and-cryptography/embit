@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-21
+
+### Changed
+
+- The `secp256k1` submodule now tracks `hardware-wallets-and-cryptography/secp256k1-bitcoin-core`
+  (a mirror of upstream `bitcoin-core/secp256k1`, pinned to `v0.8.0`, branch `shared--pin`) at `secp256k1/libsecp256k1`, instead of the
+  `secp256k1-zkp` fork. `make` in `secp256k1/` enables only the ecdh, recovery,
+  extrakeys and schnorrsig modules.
+- The ctypes backend finds the local `make` output in
+  `secp256k1/build/libsecp256k1_<system>_<arch>.<ext>` and no longer looks in
+  `secp256k1/*/.libs`.
+- The ctypes backend uses the current libsecp256k1 API:
+  `secp256k1_ec_seckey_negate`, `secp256k1_ec_seckey_tweak_add`,
+  `secp256k1_ec_seckey_tweak_mul`, `secp256k1_schnorrsig_sign32` and
+  `secp256k1_schnorrsig_verify` with `msglen`. Schnorr operations need
+  libsecp256k1 0.2.0 or newer; with an older library embit falls back to pure
+  Python. `schnorrsig_sign()` accepts only `nonce_function=None`, and
+  `extra_data` must be 32 bytes.
+- Pure-Python Schnorr signing without aux data now uses 32 zero bytes, as BIP 340
+  and libsecp256k1 do. Signatures made without aux data have different (still
+  valid) bytes than in 0.9.0 and earlier, and now match the ctypes backend.
+- `PrivateKey.schnorr_sign()` passes 32 zero bytes of aux data explicitly, so its
+  signatures are the same on every backend, including the older libsecp256k1
+  inside the f469-disco MicroPython `secp256k1` module, which skips the aux step
+  when none is given.
+
+### Fixed
+
+- The ctypes backend declares the argument types of `secp256k1_ecdh()` and
+  `secp256k1_ecdsa_signature_normalize()`. Without them the context pointer was
+  truncated to 32 bits, which crashed the interpreter with some libraries.
+- `ecdsa_recoverable_signature_serialize_compact()` in the ctypes backend reads
+  the recovery id through an `int` pointer. It wrote into a 1-byte buffer.
+- `ecdsa_sign()` in the ctypes backend rejects extra data that isn't 32 bytes,
+  empty data included. libsecp256k1 read 32 bytes from any buffer it got.
+- `ec_privkey_negate()` in the ctypes backend raises `ValueError` for a secret
+  of 0 or n or more. It returned the secret 0.
+
 ## [0.9.0] - 2026-12-20
 
 ### Removed

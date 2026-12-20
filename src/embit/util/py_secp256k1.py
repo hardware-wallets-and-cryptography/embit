@@ -307,6 +307,9 @@ def schnorrsig_sign(msg, keypair, nonce_function=None, extra_data=None, context=
         keypair = keypair_create(keypair, context=context)
     if len(keypair) != 96:
         raise ValueError("Keypair should be 96 bytes long")
+    # BIP340 with no aux data means 32 zero bytes (same as libsecp256k1 sign32)
+    if extra_data is None:
+        extra_data = bytes(32)
     return _key.sign_schnorr(keypair[:32], msg, extra_data)
 
 

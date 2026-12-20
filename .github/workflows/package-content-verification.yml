@@ -46,7 +46,7 @@ jobs:
           cache-dependency-path: constraints-dev.txt
 
       - name: Verify vendored submodule URL
-        run: grep -nE '^[[:space:]]*url = https://github.com/ElementsProject/secp256k1-zkp\.git$' .gitmodules
+        run: grep -nE '^[[:space:]]*url = https://github\.com/hardware-wallets-and-cryptography/secp256k1-bitcoin-core\.git$' .gitmodules
 
       - name: Install pinned CI dependencies
         run: python -m pip install --require-hashes -r constraints-dev.txt

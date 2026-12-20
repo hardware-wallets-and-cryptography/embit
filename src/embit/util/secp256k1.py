@@ -31,8 +31,9 @@ except:
         _OPTIONAL_SYMBOLS = {
             "ecdh": "secp256k1_ecdh",
             "xonly_pubkey_from_pubkey": "secp256k1_xonly_pubkey_from_pubkey",
-            "schnorrsig_verify": "secp256k1_schnorrsig_verify",
-            "schnorrsig_sign": "secp256k1_schnorrsig_sign",
+            # verify takes msglen since 0.2.0, same release as sign32
+            "schnorrsig_verify": "secp256k1_schnorrsig_sign32",
+            "schnorrsig_sign": "secp256k1_schnorrsig_sign32",
             "keypair_create": "secp256k1_keypair_create",
             "ecdsa_sign_recoverable": "secp256k1_ecdsa_sign_recoverable",
             "ecdsa_recoverable_signature_parse_compact": (

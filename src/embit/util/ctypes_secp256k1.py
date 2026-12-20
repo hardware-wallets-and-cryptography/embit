@@ -55,6 +55,7 @@ def _platform_binary_ext():
 
 
 def _iter_local_library_paths():
+    # output of `make` in secp256k1/ (see secp256k1/Makefile)
     local_lib_dir = os.path.abspath(
         os.path.join(
             os.path.dirname(__file__),
@@ -62,18 +63,16 @@ def _iter_local_library_paths():
             "..",
             "..",
             "secp256k1",
-            "secp256k1-zkp",
-            ".libs",
+            "build",
         )
     )
-    for libname in (
-        "libsecp256k1.dylib",
-        "libsecp256k1.0.dylib",
-        "libsecp256k1.so",
-        "libsecp256k1.so.0",
-        "libsecp256k1.dll",
-    ):
-        yield os.path.join(local_lib_dir, libname)
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    if system.startswith("msys") or system.startswith("mingw"):
+        system = "windows"
+    yield os.path.join(
+        local_lib_dir, f"libsecp256k1_{system}_{machine}{_platform_binary_ext()}"
+    )
 
 
 def _iter_prebuilt_library_paths():
@@ -95,7 +94,7 @@ def _iter_prebuilt_library_paths():
 def _library_search_order():
     """
     Ordered candidates for auditability:
-      1) repo-local secp256k1-zkp/.libs artifacts
+      1) repo-local secp256k1/build/ artifacts (built with `make` in secp256k1/)
       2) system loader query: libsecp256k1
       3) system loader query: secp256k1
       4) in-tree prebuilt artifacts
@@ -172,17 +171,17 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
     secp256k1.secp256k1_ec_seckey_verify.argtypes = [c_void_p, c_char_p]
     secp256k1.secp256k1_ec_seckey_verify.restype = c_int
 
-    secp256k1.secp256k1_ec_privkey_negate.argtypes = [c_void_p, c_char_p]
-    secp256k1.secp256k1_ec_privkey_negate.restype = c_int
+    secp256k1.secp256k1_ec_seckey_negate.argtypes = [c_void_p, c_char_p]
+    secp256k1.secp256k1_ec_seckey_negate.restype = c_int
 
     secp256k1.secp256k1_ec_pubkey_negate.argtypes = [c_void_p, c_char_p]
     secp256k1.secp256k1_ec_pubkey_negate.restype = c_int
 
-    secp256k1.secp256k1_ec_privkey_tweak_add.argtypes = [c_void_p, c_char_p, c_char_p]
-    secp256k1.secp256k1_ec_privkey_tweak_add.restype = c_int
+    secp256k1.secp256k1_ec_seckey_tweak_add.argtypes = [c_void_p, c_char_p, c_char_p]
+    secp256k1.secp256k1_ec_seckey_tweak_add.restype = c_int
 
-    secp256k1.secp256k1_ec_privkey_tweak_mul.argtypes = [c_void_p, c_char_p, c_char_p]
-    secp256k1.secp256k1_ec_privkey_tweak_mul.restype = c_int
+    secp256k1.secp256k1_ec_seckey_tweak_mul.argtypes = [c_void_p, c_char_p, c_char_p]
+    secp256k1.secp256k1_ec_seckey_tweak_mul.restype = c_int
 
     secp256k1.secp256k1_ec_pubkey_create.argtypes = [c_void_p, c_void_p, c_char_p]
     secp256k1.secp256k1_ec_pubkey_create.restype = c_int
@@ -246,6 +245,13 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
     secp256k1.secp256k1_ecdsa_sign.restype = c_int
 
     secp256k1.secp256k1_ecdsa_verify.argtypes = [c_void_p, c_char_p, c_char_p, c_char_p]
+    secp256k1.secp256k1_ecdsa_signature_normalize.argtypes = [
+        c_void_p,
+        c_char_p,
+        c_char_p,
+    ]
+    secp256k1.secp256k1_ecdsa_signature_normalize.restype = c_int
+
     secp256k1.secp256k1_ecdsa_verify.restype = c_int
 
     secp256k1.secp256k1_ec_pubkey_combine.argtypes = [
@@ -263,7 +269,7 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
             c_char_p,  # output
             c_char_p,  # point
             c_char_p,  # scalar
-            CFUNCTYPE,  # hashfp
+            c_void_p,  # hashfp
             c_void_p,  # data
         ]
         secp256k1.secp256k1_ecdh.restype = c_int
@@ -280,23 +286,25 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         ]
         secp256k1.secp256k1_xonly_pubkey_from_pubkey.restype = c_int
 
+        # sign32 and the msglen argument of verify both appeared in libsecp256k1
+        # 0.2.0. Bind sign32 first: if it is missing, nothing below is bound.
+        secp256k1.secp256k1_schnorrsig_sign32.argtypes = [
+            c_void_p,  # ctx
+            c_char_p,  # sig
+            c_char_p,  # msg32
+            c_char_p,  # keypair
+            c_char_p,  # aux_rand32
+        ]
+        secp256k1.secp256k1_schnorrsig_sign32.restype = c_int
+
         secp256k1.secp256k1_schnorrsig_verify.argtypes = [
             c_void_p,  # ctx
             c_char_p,  # sig
             c_char_p,  # msg
+            c_size_t,  # msglen
             c_char_p,  # pubkey
         ]
         secp256k1.secp256k1_schnorrsig_verify.restype = c_int
-
-        secp256k1.secp256k1_schnorrsig_sign.argtypes = [
-            c_void_p,  # ctx
-            c_char_p,  # sig
-            c_char_p,  # msg
-            c_char_p,  # keypair
-            c_void_p,  # nonce_function
-            c_char_p,  # extra data
-        ]
-        secp256k1.secp256k1_schnorrsig_sign.restype = c_int
 
         secp256k1.secp256k1_keypair_create.argtypes = [
             c_void_p,  # ctx
@@ -330,7 +338,7 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         secp256k1.secp256k1_ecdsa_recoverable_signature_serialize_compact.argtypes = [
             c_void_p,
             c_char_p,
-            c_char_p,
+            POINTER(c_int),  # recid
             c_char_p,
         ]
         secp256k1.secp256k1_ecdsa_recoverable_signature_serialize_compact.restype = (
@@ -485,7 +493,7 @@ def ecdsa_sign(msg, secret, nonce_function=None, extra_data=None, context=_secp.
         raise ValueError("Message should be 32 bytes long")
     if len(secret) != 32:
         raise ValueError("Secret key should be 32 bytes long")
-    if extra_data and len(extra_data) != 32:
+    if extra_data is not None and len(extra_data) != 32:
         raise ValueError("Extra data should be 32 bytes long")
     sig = bytes(64)
     r = _secp.secp256k1_ecdsa_sign(
@@ -508,7 +516,9 @@ def ec_privkey_negate(secret, context=_secp.ctx):
     if len(secret) != 32:
         raise ValueError("Secret should be 32 bytes long")
     b = _copy(secret)
-    _secp.secp256k1_ec_privkey_negate(context, b)
+    # fails for 0 and for n or more
+    if _secp.secp256k1_ec_seckey_negate(context, b) == 0:
+        raise ValueError("Invalid secret")
     return b
 
 
@@ -527,7 +537,7 @@ def ec_pubkey_negate(pubkey, context=_secp.ctx):
 def ec_privkey_tweak_add(secret, tweak, context=_secp.ctx):
     if len(secret) != 32 or len(tweak) != 32:
         raise ValueError("Secret and tweak should both be 32 bytes long")
-    if _secp.secp256k1_ec_privkey_tweak_add(context, secret, tweak) == 0:
+    if _secp.secp256k1_ec_seckey_tweak_add(context, secret, tweak) == 0:
         raise ValueError("Failed to tweak the secret")
     return None
 
@@ -550,7 +560,7 @@ def ec_privkey_add(secret, tweak, context=_secp.ctx):
     # ugly copy that works in mpy and py
     s = _copy(secret)
     t = _copy(tweak)
-    if _secp.secp256k1_ec_privkey_tweak_add(context, s, t) == 0:
+    if _secp.secp256k1_ec_seckey_tweak_add(context, s, t) == 0:
         raise ValueError("Failed to tweak the secret")
     return s
 
@@ -571,7 +581,7 @@ def ec_pubkey_add(pub, tweak, context=_secp.ctx):
 def ec_privkey_tweak_mul(secret, tweak, context=_secp.ctx):
     if len(secret) != 32 or len(tweak) != 32:
         raise ValueError("Secret and tweak should both be 32 bytes long")
-    if _secp.secp256k1_ec_privkey_tweak_mul(context, secret, tweak) == 0:
+    if _secp.secp256k1_ec_seckey_tweak_mul(context, secret, tweak) == 0:
         raise ValueError("Failed to tweak the secret")
 
 
@@ -649,7 +659,7 @@ def schnorrsig_verify(sig, msg, pubkey, context=_secp.ctx):
         raise ValueError("Message should be 32 bytes long")
     if len(pubkey) != 64:
         raise ValueError("Public key should be 64 bytes long")
-    res = _secp.secp256k1_schnorrsig_verify(context, sig, msg, pubkey)
+    res = _secp.secp256k1_schnorrsig_verify(context, sig, msg, len(msg), pubkey)
     return bool(res)
 
 
@@ -670,15 +680,17 @@ def schnorrsig_sign(
 ):
     if len(msg) != 32:
         raise ValueError("Message should be 32 bytes long")
+    if nonce_function is not None:
+        raise ValueError("Custom nonce functions are not supported")
+    if extra_data is not None and len(extra_data) != 32:
+        raise ValueError("Extra data should be 32 bytes long")
     if len(keypair) == 32:
         keypair = keypair_create(keypair, context=context)
     with _lock:
         if len(keypair) != 96:
             raise ValueError("Keypair should be 96 bytes long")
         sig = bytes(64)
-        r = _secp.secp256k1_schnorrsig_sign(
-            context, sig, msg, keypair, nonce_function, extra_data
-        )
+        r = _secp.secp256k1_schnorrsig_sign32(context, sig, msg, keypair, extra_data)
         if r == 0:
             raise ValueError("Failed to sign")
         return sig
@@ -703,13 +715,13 @@ def ecdsa_recoverable_signature_serialize_compact(sig, context=_secp.ctx):
     if len(sig) != 65:
         raise ValueError("Recoverable signature should be 65 bytes long")
     ser = bytes(64)
-    idx = bytes(1)
+    idx = c_int(0)
     r = _secp.secp256k1_ecdsa_recoverable_signature_serialize_compact(
-        context, ser, idx, sig
+        context, ser, byref(idx), sig
     )
     if r == 0:
         raise ValueError("Failed serializing der signature")
-    return ser, idx[0]
+    return ser, idx.value
 
 
 @locked

@@ -12,7 +12,7 @@ ARCH = $(shell uname -m)
 endif
 
 # Paths
-LIB_DIR = secp256k1-zkp
+LIB_DIR = libsecp256k1
 BUILD_DIR = build
 
 # Tools
@@ -34,17 +34,21 @@ endif
 # C sources
 C_SOURCES = $(addprefix $(LIB_DIR)/src/,\
 	secp256k1.c \
+	precomputed_ecmult.c \
+	precomputed_ecmult_gen.c \
 	)
 
 # C includes
 C_INCLUDES =  \
 	$(LIB_DIR) \
-	$(LIB_DIR)/src \
-	config
+	$(LIB_DIR)/src
 
 # C defines
 C_DEFS =  \
-	HAVE_CONFIG_H
+	ENABLE_MODULE_ECDH \
+	ENABLE_MODULE_RECOVERY \
+	ENABLE_MODULE_EXTRAKEYS \
+	ENABLE_MODULE_SCHNORRSIG
 
 ifeq ($(PLATFORM),windows)
 C_DEFS += _WIN32

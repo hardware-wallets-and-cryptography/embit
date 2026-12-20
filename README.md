@@ -50,7 +50,7 @@ Otherwise embit falls back to the pure-Python implementation, which is slower bu
 
 ctypes library discovery order is:
 
-1. `secp256k1/secp256k1-zkp/.libs` (repo-local build outputs)
+1. `secp256k1/build/` (repo-local build outputs)
 2. system loader (`libsecp256k1`)
 3. system loader (`secp256k1`)
 4. `src/embit/util/prebuilt/*` (compatibility-only path; no binaries are shipped in package artifacts)
@@ -168,6 +168,124 @@ Once your virtual environment is activated, run the CPython test suite using the
 
 ```sh
 pytest
+```
+
+Tests of the `libsecp256k1` backend (the ctypes bindings and ECDH) skip when no library loads, and the rest of the suite runs on the
+pure-Python backend. With `EMBIT_REQUIRE_BACKEND=1` they fail instead, so a run
+meant to test the library can't pass without it, as in the CI job that builds
+it (to build and install it, see [Building secp256k1 for `embit`](/secp256k1/README.md)):
+
+```sh
+EMBIT_REQUIRE_BACKEND=1 pytest -rs
+```
+
+#### Use a library built in the tree
+
+`make -C secp256k1` builds the library as
+`secp256k1/build/libsecp256k1_<os>_<arch>.<dylib|so>`. embit's loader
+(`src/embit/util/ctypes_secp256k1.py`) looks there first, then at the system
+library path and `src/embit/util/prebuilt/`, so nothing needs linking or
+copying.
+
+Check that the backend loads. It should print `True`:
+
+```sh
+python -c "from embit.util import secp256k1 as s; print(hasattr(s, '_secp'))"
+```
+
+The suite includes `tests/tests/test_fuzz.py`, which mutates the test fixtures
+and the official test vectors and checks that the parsers of untrusted input
+raise only `EmbitError` or `ValueError`, return usable results and take less
+than a second per input. It runs 3000 mutants per parser; `EMBIT_FUZZ_ITERS`
+sets another number and `EMBIT_FUZZ_SEED` another deterministic run. The
+coverage threshold in `pyproject.toml` applies to every pytest run, so a run of
+some of the test files needs `--no-cov`:
+
+```sh
+EMBIT_FUZZ_ITERS=200000 pytest --no-cov tests/tests/test_fuzz.py
+```
+
+### Build custom MicroPython 1.12:
+
+From the repository root, run:
+
+```sh
+bash hardening-notes/scratch/mp/build_mp112.sh
+```
+
+Note: Provide correct `F469_DISCO_SHA` in the `build_mp112.sh` script.
+
+This takes about three minutes on a typical machine, needs network access to
+clone/update the pinned f469-disco and MicroPython repositories, and requires
+the host C build tools and `make`. It produces `mpy-cross` plus four Unix
+binaries in `hardening-notes/embit-hardening/mp112/bin/`: the f469-disco
+simulator and stock builds, each at the default and 32 KB MicroPython stack
+limits. The script applies the local Unix-port patch described in
+[`patches/README.md`](./hardening-notes/scratch/mp/patches/README.md); these
+are host-side test builds, not firmware builds. The patch removes the Unix
+port's LVGL roots, so this configuration does not test the display usermod.
+
+f469-disco's Unix port is such a build: its `make unix` builds the firmware's
+MicroPython 1.12 with its `secp256k1` and `hashlib` modules (the display module
+needs SDL2) into `bin/micropython_unix`, which runs these tests as above.
+
+The f469-disco firmware freezes embit with the `mpy-cross` of MicroPython 1.12,
+which can't parse variable annotations (`x: int = 0`, `self.x: int | None = None`,
+`NAME: str`): write their types as `# type:` comments, which mypy reads. The
+`micropython` CI job compiles the frozen modules with that `mpy-cross`.
+
+Tests that MicroPython runs (the modules `tests/tests/__init__.py` imports) must
+pass on 1.12 too, whose Unix port has a 2 MB heap and an 80 KB stack: no
+f-strings, `bytes.hex()` or `BytesIO.tell()` (use `seek(0, 1)`), and inputs of a
+megabyte or a thousand keys need a smaller size when `sys.implementation.name` is
+`"micropython"`.
+
+#### Run the tests with custom MicroPython build:
+
+From the repository root, define a helper that runs MicroPython from `tests/`.
+Keep the same shell open for the commands below:
+
+```sh
+ROOT=$PWD && \
+MP="$ROOT/hardening-notes/embit-hardening/mp112/bin/micropython" && \
+mpt() { (cd "$ROOT/tests" && MICROPYPATH="$ROOT/src:$ROOT/tests" "$MP" "$@"); }
+```
+
+```sh
+mpt ./run_tests.py
+```
+
+For a diagnostic run that continues after individual test failures and prints
+per-test results, use [`mp_suite.py`](./hardening-notes/scratch/mp/mp_suite.py)
+instead:
+
+```sh
+mpt ../hardening-notes/scratch/mp/mp_suite.py
+```
+
+#### Run the integration tests (regtest Bitcoin Core):
+
+`tests/integration` signs PSBTs with embit and has a regtest node finalize
+and accept them. CI does not run it. It needs `bitcoind` on `PATH`: Bitcoin
+Core v29.5 with legacy-wallet support, built by
+`bash hardening-notes/dep_build_bitcoind.sh`; see
+[`hardening-notes/dep_bitcoind.md`](./hardening-notes/dep_bitcoind.md) for the version
+history and the test changes it needed.
+
+```sh
+export PATH="$PWD/hardening-notes/embit-hardening/bitcoind/bin:$PATH"
+```
+
+```sh
+(cd tests/integration && python run_tests.py)
+```
+
+`tests/test_psbt.py` passes against v29.5.
+
+### Build distributions and inspect their contents:
+
+```sh
+uv build --sdist --wheel
 ```
 
 Inspect built package contents (latest wheel and sdist from `dist/`):

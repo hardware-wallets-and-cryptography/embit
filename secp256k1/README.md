@@ -4,14 +4,14 @@ If you want the optional ctypes backend, build and install `libsecp256k1` locall
 
 
 ## Clone `embit` recursively
-We are using the **libsecp256k1** fork - [**secp256k1-zkp**](https://github.com/ElementsProject/secp256k1-zkp).
+We are using [**libsecp256k1**](https://github.com/hardware-wallets-and-cryptography/secp256k1-bitcoin-core), a mirror of upstream [bitcoin-core/secp256k1](https://github.com/bitcoin-core/secp256k1), pinned to a release tag (currently `v0.8.0`) on the `shared--pin` branch.
 
 Start by cloning `embit` with the `--recursive` flag:
 ```sh
 git clone --recursive https://github.com/diybitcoinhardware/embit.git
 ```
 
-This will automatically pull in the `libsecp256k1-zkp` repo and checkout the correct commit within that repo.
+This will automatically pull in the `libsecp256k1` repo and checkout the pinned commit within that repo.
 
 
 ## Building the library
@@ -24,7 +24,7 @@ make
 
 Install the resulting library into a standard system library location so the dynamic loader can find it (for example `/usr/local/lib` on Unix-like systems), then refresh your linker environment as needed for your platform.
 
-Note: runtime lookup prefers local `secp256k1/secp256k1-zkp/.libs` and system library paths.
+Note: runtime lookup prefers local `secp256k1/build/` and system library paths.
 `src/embit/util/prebuilt` is still checked last for compatibility with older local setups, but binaries are not shipped by this project.
 
 To clean build directory use:

@@ -166,6 +166,8 @@ Creates a Schnorr signature for the message hash.
 
 An instance of the [`SchnorrSig`](./schnorr_sig.md) class with the Schnorr signature of the message as defined in [BIP-340](https://github.com/bitcoin/bips/blob/master/bip-0340.mediawiki).
 
+The signature is deterministic: it uses 32 zero bytes as BIP-340's auxiliary data, and there is no option to pass randomness. The libsecp256k1 (ctypes), pure-Python and f469-disco MicroPython backends give identical bytes for the same key and message.
+
 ### `taproot_tweak()`
 
 !> Schnorr and taproot support is experimental and API is not stable yet!
