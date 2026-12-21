@@ -45,7 +45,10 @@ class PSBTTest(TestCase):
         # to add checksums
         d1 = add_checksum(str(d1))
         d2 = add_checksum(str(d2))
-        rpc.createwallet(wname, True, True)
+        # Watch-only legacy wallet: importmulti rejects descriptor wallets, the
+        # default since Bitcoin Core 23. Arguments: disable_private_keys, blank,
+        # passphrase, avoid_reuse, descriptors.
+        rpc.createwallet(wname, True, True, "", False, False)
         w = daemon.wallet(wname)
         res = w.importmulti(
             [
@@ -79,12 +82,12 @@ class PSBTTest(TestCase):
         )
         unsigned = psbt["psbt"]
         psbt = PSBT.from_string(unsigned)
-        psbt.sign_with(root)
-        final = rpc.finalizepsbt(str(psbt))
-        self.assertTrue(final["complete"])
         for inp in psbt.inputs:
             previous = w.gettransaction(inp.txid.hex(), True)
             inp.non_witness_utxo = Transaction.from_string(previous["hex"])
+        psbt.sign_with(root)
+        final = rpc.finalizepsbt(str(psbt))
+        self.assertTrue(final["complete"])
         # test accept
         res = rpc.testmempoolaccept([final["hex"]])
         self.assertTrue(res[0]["allowed"])
