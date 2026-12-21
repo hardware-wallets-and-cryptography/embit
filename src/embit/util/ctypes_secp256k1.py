@@ -362,7 +362,7 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
     except Exception:  # noqa: S110
         pass
 
-    secp256k1.ctx = secp256k1.secp256k1_context_create(flags)
+    secp256k1.ctx = secp256k1.secp256k1_context_create(flags)  # type: ignore[attr-defined]
 
     secp256k1.secp256k1_context_randomize(secp256k1.ctx, os.urandom(32))
 
@@ -728,6 +728,9 @@ def ecdsa_recoverable_signature_serialize_compact(sig, context=_secp.ctx):
 def ecdsa_recoverable_signature_parse_compact(compact_sig, recid, context=_secp.ctx):
     if len(compact_sig) != 64:
         raise ValueError("Signature should be 64 bytes long")
+    # out of range ids would abort the process via the illegal argument callback
+    if recid < 0 or recid > 3:
+        raise ValueError("Recovery id should be 0, 1, 2 or 3")
     sig = bytes(65)
     r = _secp.secp256k1_ecdsa_recoverable_signature_parse_compact(
         context, sig, compact_sig, recid
@@ -754,6 +757,8 @@ def ecdsa_recover(sig, msghash, context=_secp.ctx):
         raise ValueError("Recoverable signature should be 65 bytes long")
     if len(msghash) != 32:
         raise ValueError("Message should be 32 bytes long")
+    if sig[64] > 3:
+        raise ValueError("Recovery id should be 0, 1, 2 or 3")
     pub = bytes(64)
     r = _secp.secp256k1_ecdsa_recover(context, pub, sig, msghash)
     if r == 0:

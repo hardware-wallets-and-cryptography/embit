@@ -1,12 +1,26 @@
 from .errors import MiniscriptError
 from .base import DescriptorBase
-from .miniscript import Miniscript
+from .miniscript import Miniscript, _ScriptSize
 from ..hashes import tagged_hash
 from ..script import Script
+
+# BIP341: a control block holds at most 128 hashes, so no leaf is deeper
+MAX_TAPTREE_DEPTH = 128
+# Bitcoin Core's MaxScriptSize() for Tapscript miniscript. Consensus doesn't
+# limit leaf scripts, so Core keeps each one small enough that spending it with
+# the largest witness stays within MAX_STANDARD_TX_WEIGHT: 400000 minus
+# TX_BODY_LEEWAY_WEIGHT (378) and MAX_TAPSCRIPT_SAT_SIZE (70135), less the
+# 5-byte CompactSize of the result.
+MAX_TAPSCRIPT_SIZE = 329482
 
 
 class TapLeaf(DescriptorBase):
     def __init__(self, miniscript=None, version=0xC0):
+        if miniscript is not None:
+            # the same checks Descriptor runs on wsh() miniscript
+            miniscript.verify()
+            if miniscript.type != "B":
+                raise MiniscriptError("Taproot leaf miniscript should be 'B'")
         self.miniscript = miniscript
         self.version = version
 
@@ -15,8 +29,11 @@ class TapLeaf(DescriptorBase):
 
     @classmethod
     def read_from(cls, s):
-        ms = Miniscript.read_from(s, taproot=True)
-        return cls(ms)
+        size = _ScriptSize(MAX_TAPSCRIPT_SIZE, "Taproot leaf script")
+        leaf = cls(Miniscript.read_from(s, taproot=True, size=size))
+        # the compiled size, now that cls() has type-checked the leaf
+        size.check(len(leaf.miniscript.compile()))
+        return leaf
 
     def serialize(self):
         if self.miniscript is None:
@@ -97,18 +114,23 @@ class TapTree(DescriptorBase):
         return left.keys + right.keys
 
     @classmethod
-    def read_from(cls, s):
+    def read_from(cls, s, depth=0):
         c = s.read(1)
         if len(c) == 0:
             return cls()
         if c == b"{":  # more than one miniscript
-            left = cls.read_from(s)
+            depth += 1
+            if depth > MAX_TAPTREE_DEPTH:
+                raise MiniscriptError(
+                    "Taproot tree is deeper than %d levels" % MAX_TAPTREE_DEPTH
+                )
+            left = cls.read_from(s, depth=depth)
             c = s.read(1)
             if c == b"}":
                 return left
             if c != b",":
                 raise MiniscriptError("Invalid taptree syntax: expected ','")
-            right = cls.read_from(s)
+            right = cls.read_from(s, depth=depth)
             if s.read(1) != b"}":
                 raise MiniscriptError("Invalid taptree syntax: expected '}'")
             return cls((left, right))

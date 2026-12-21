@@ -32,7 +32,7 @@ PrivateKey(secret, compressed=True, network=NETWORKS['main'])`
 
 Can receive desired [network](../networks.md) as an optional argument (i.e. `pk.to_string(NETWORKS['test'])`)
 
-- `PrivateKey.from_wif(wif)` - decodes private key from WIF string
+- `PrivateKey.from_wif(wif)` - decodes private key from WIF string. Its version byte must be the `wif` prefix of one of the `NETWORKS` (`0x80` or `0xef`), and the key gets that network; another prefix, a wrong length or compression flag, or an invalid secret raises `ECError`.
 - `PrivateKey.from_string(wif)` - same as `from_wif()`
 
 

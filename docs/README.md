@@ -7,12 +7,13 @@ On CPython, ctypes lookup order is local `secp256k1/build/`, then system `libsec
 
 ## Supported features:
 
-- [BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki), [BIP-32](https://github.com/bitcoin/bips/blob/master/bip-0032.mediawiki) key derivation (API docs: [bip39](./api/bip39.md), [bip32](./api/bip32.md))
+- [BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki) mnemonics ([API docs](./api/bip39.md))
+- [BIP-32](https://github.com/bitcoin/bips/blob/master/bip-0032.mediawiki) key derivation ([API docs](./api/bip32.md))
 - parsing and signing [PSBT](https://github.com/bitcoin/bips/blob/master/bip-0174.mediawiki) transactions - both version 1 and 2 ([API docs](./api/psbt.md))
 - signing with custom SIGHASH flags
 - Descriptors and miniscript support ([API docs](./api/descriptor/README.md))
 - SLIP-39 Shamir Secret Sharing scheme (experimental, [API docs](./api/slip39.md))
-- Taproot support (in progress, experimental)
+- Taproot support: outputs, descriptors, PSBT fields ([BIP-371](https://github.com/bitcoin/bips/blob/master/bip-0371.mediawiki)), sighashes and [BIP-340](https://github.com/bitcoin/bips/blob/master/bip-0340.mediawiki) Schnorr signatures
 
 ## Installation
 
@@ -22,7 +23,11 @@ On CPython, ctypes lookup order is local `secp256k1/build/`, then system `libsec
 pip3 install embit
 ```
 
-**Micropython:** requires custom build with C bindings to hashlib and secp256k1. Docs TBD, see examples for now: [stm32](https://github.com/diybitcoinhardware/f469-disco), [RiscV](https://github.com/stepansnigirev/MaixPy), [esp32](https://github.com/stepansnigirev/esp32_embit)
+**MicroPython:** requires custom build with C bindings to hashlib and secp256k1. See some examples for now:
+
+- [STM32](https://github.com/hardware-wallets-and-cryptography/f469-disco),
+- [RiscV](https://github.com/stepansnigirev/MaixPy),
+- [ESP32](https://github.com/stepansnigirev/esp32_embit).
 
 ## Basic usage
 
@@ -85,8 +90,8 @@ print(psbt)
 ### Hardware wallets
 
 - [Specter-DIY](https://github.com/cryptoadvance/specter-diy) - airgapped hardware wallet on STM32F469NI-Discovery board (STM32)
-- [SeedSigner](https://github.com/SeedSigner/seedsigner) - airgapped hardware wallet on Raspberry Pi Zero
 - [krux](https://github.com/jreesun/krux) - airgapped hardware wallet on M5StickV developer board (RiscV)
+- ? [SeedSigner](https://github.com/SeedSigner/seedsigner) - airgapped hardware wallet on Raspberry Pi Zero
 
 ### Software wallets
 

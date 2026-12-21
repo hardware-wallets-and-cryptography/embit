@@ -15,11 +15,16 @@ class Signature(EmbitBase):
         self._sig = sig
 
     def write_to(self, stream) -> int:
-        return stream.write(secp256k1.ecdsa_signature_serialize_der(self._sig))
+        res = stream.write(
+            secp256k1.ecdsa_signature_serialize_der(self._sig)
+        )  # type: int
+        return res
 
     @classmethod
     def read_from(cls, stream):
         der = stream.read(2)
+        if len(der) != 2:
+            raise ECError("Invalid DER signature")
         der += stream.read(der[1])
         return cls(secp256k1.ecdsa_signature_parse_der(der))
 
@@ -31,7 +36,8 @@ class SchnorrSig(EmbitBase):
         self._sig = sig
 
     def write_to(self, stream) -> int:
-        return stream.write(self._sig)
+        res = stream.write(self._sig)  # type: int
+        return res
 
     @classmethod
     def read_from(cls, stream):
@@ -55,7 +61,7 @@ class PublicKey(EmbitKey):
         try:
             point = secp256k1.ec_pubkey_parse(b)
         except Exception as e:
-            raise ECError(str(e))
+            raise ECError(str(e)) from None
         compressed = b[0] != 0x04
         return cls(point, compressed)
 
@@ -64,7 +70,8 @@ class PublicKey(EmbitKey):
         if compressed is None:
             compressed = self.compressed
         flag = secp256k1.EC_COMPRESSED if compressed else secp256k1.EC_UNCOMPRESSED
-        return secp256k1.ec_pubkey_serialize(self._point, flag)
+        res = secp256k1.ec_pubkey_serialize(self._point, flag)  # type: bytes
+        return res
 
     def xonly(self) -> bytes:
         return self.sec()[1:33]
@@ -81,7 +88,8 @@ class PublicKey(EmbitKey):
         return PublicKey.from_xonly(sec[1:33])
 
     def write_to(self, stream) -> int:
-        return stream.write(self.sec())
+        res = stream.write(self.sec())  # type: int
+        return res
 
     def serialize(self) -> bytes:
         return self.sec()
@@ -200,6 +208,8 @@ class PrivateKey(EmbitKey):
                 compressed = True
             else:
                 raise ECError("Wrong WIF compressed flag")
+        if network is None:
+            raise ECError("Wrong WIF prefix")
         return cls(secret, compressed, network)
 
     # to unify API
@@ -249,11 +259,13 @@ class PrivateKey(EmbitKey):
 
     def write_to(self, stream) -> int:
         # return a copy of the secret
-        return stream.write(self._secret)
+        res = stream.write(self._secret)  # type: int
+        return res
 
     def ecdh(self, public_key: PublicKey, hashfn=None, data=None) -> bytes:
         pubkey_point = secp256k1.ec_pubkey_parse(public_key.sec())
-        return secp256k1.ecdh(pubkey_point, self._secret, hashfn, data)
+        res = secp256k1.ecdh(pubkey_point, self._secret, hashfn, data)  # type: bytes
+        return res
 
     @classmethod
     def read_from(cls, stream):

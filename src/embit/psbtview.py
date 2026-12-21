@@ -50,7 +50,7 @@ from .transaction import (
 
 
 def _read_global_value(stream, key):
-    value_len = compact.read_from(stream)
+    value_len = compact.read_size(stream)
     if key in _GLOBAL_FIXED_VALUE_LENGTHS:
         if value_len != _GLOBAL_FIXED_VALUE_LENGTHS[key]:
             raise PSBTError("Invalid global field length")
@@ -164,7 +164,7 @@ class GlobalTransactionView:
     def num_vin(self):
         if self._num_vin is None:
             self.stream.seek(self.offset + self.NUM_VIN_OFFSET)
-            self._num_vin = compact.read_from(self.stream)
+            self._num_vin = compact.read_size(self.stream)
             self._vin0_offset = self.stream.tell()
         return self._num_vin
 
@@ -174,7 +174,7 @@ class GlobalTransactionView:
             self._check_inputs()
             # version, n_vin, n_vin * len(vin)
             self.stream.seek(self.vin0_offset + self.LEN_VIN * self.num_vin)
-            self._num_vout = compact.read_from(self.stream)
+            self._num_vout = compact.read_size(self.stream)
             self._vout0_offset = self.stream.tell()
         return self._num_vout
 
@@ -225,8 +225,8 @@ class GlobalTransactionView:
     def _skip_output(self):
         """Seeks over one output"""
         self.stream.seek(8, 1)
-        l = compact.read_from(self.stream)
-        self.stream.seek(l, 1)
+        size = compact.read_size(self.stream)
+        self.stream.seek(size, 1)
 
     def vout(self, i):
         if i < 0 or i >= self.num_vout:
@@ -241,7 +241,8 @@ class GlobalTransactionView:
 
 class PSBTView:
     """
-    Constructor shouldn't be used directly. PSBTView.view(stream) should be used instead.
+    Constructor shouldn't be used directly. PSBTView.view(stream) should be used
+    instead.
     Either version should be 2 or tx_offset should be int, otherwise you get an error
     """
 
@@ -288,13 +289,13 @@ class PSBTView:
         self._hash_sequence = None
         self._hash_outputs = None
         # per-input results of _scan_inputs()
-        self._input_utxos = None
-        self._input_facts = None
-        # results of _pin_outputs()
+        self._input_utxos = None  # type: list[tuple[int, Script] | None] | None
+        self._input_facts = None  # type: bytearray | None
+        # results of _pin_outputs(); _output_digests marks the pass as done
         self._output_digests = None
-        self._output_total = None
+        self._output_total = 0
         # result of _pin_inputs(), with _hash_prevouts and _hash_sequence
-        self._input_pins = None
+        self._input_pins = None  # type: bytearray | None
 
     @classmethod
     def view(cls, stream, offset=None, compress=CompressMode.KEEP_ALL):
@@ -345,7 +346,7 @@ class PSBTView:
                     raise PSBTError("Global transaction with version 2 PSBT")
                 if b"\x04" in global_fields or b"\x05" in global_fields:
                     raise PSBTError("Invalid global transaction")
-                tx_len = compact.read_from(stream)
+                tx_len = compact.read_size(stream)
                 cur += len(compact.to_bytes(tx_len))
                 tx_offset = cur
                 tx = cls.TX_CLS(stream, tx_offset, tx_len)
@@ -464,17 +465,20 @@ class PSBTView:
         sighashes. With verify=True it also verifies every previous transaction
         that is present and records the facts _verify_inputs() needs. Like
         signing, this relies on the stream not changing afterwards;
-        clear_cache() forces a new scan.
+        clear_cache() forces a new scan. Returns the recorded amounts and
+        scriptPubKeys.
         """
         if self._input_utxos is not None and (
             not verify or self._input_facts is not None
         ):
-            return
-        utxos = []
+            return self._input_utxos
+        utxos = []  # type: list[tuple[int, Script] | None]
+        # every scope is read before anything is allocated per declared input
+        self._pin_inputs()
         facts = bytearray(self.num_inputs) if verify else None
         for i in range(self.num_inputs):
             inp = self.input(i)
-            if verify:
+            if facts is not None:
                 try:
                     if inp.verify(ignore_missing=True):
                         facts[i] |= self._FACT_VERIFIED
@@ -488,7 +492,7 @@ class PSBTView:
                         facts[i] |= self._FACT_P2TR_OWN
             try:
                 utxo = inp.utxo
-            except IndexError:  # output index beyond an unverified transaction
+            except PSBTError:  # output index beyond an unverified transaction
                 utxo = None
             utxos.append(None if utxo is None else (utxo.value, utxo.script_pubkey))
             # Release the previous transaction before parsing the next scope.
@@ -496,6 +500,7 @@ class PSBTView:
         self._input_utxos = utxos
         if verify:
             self._input_facts = facts
+        return utxos
 
     def _verify_inputs(
         self, input_index=None, input_scope=None, sighash=None, strict=False
@@ -508,7 +513,11 @@ class PSBTView:
         fee() reported, unless the scan found that input invalid. With
         strict=True every previous transaction must be present.
         """
-        self._scan_inputs(verify=True)
+        utxos = self._scan_inputs(verify=True)
+        facts = self._input_facts
+        if facts is None:
+            # set by the scan above; refuse rather than skip the checks
+            raise PSBTError("Inputs were not verified")
         if sighash is None:
             need = self._FACT_P2TR_OWN
         elif sighash & SIGHASH.ANYONECANPAY:
@@ -517,7 +526,7 @@ class PSBTView:
             need = self._FACT_P2TR
         missing = False
         committed = self._WITNESS_ONLY_TAPROOT and not strict
-        for i, fact in enumerate(self._input_facts):
+        for i, fact in enumerate(facts):
             if input_scope is not None and i == input_index:
                 vin = self.vin(i)
                 if input_scope.txid != vin.txid or input_scope.vout != vin.vout:
@@ -526,7 +535,7 @@ class PSBTView:
                 commits = _commits_to_all_amounts(input_scope, sighash)
                 # Unverified Taproot amounts are only bound by the signature,
                 # so a re-read or merged UTXO must equal the one fee() used.
-                scanned = self._input_utxos[i]
+                scanned = utxos[i]
                 if scanned is not None and not (fact & self._FACT_INVALID):
                     utxo = input_scope.utxo
                     if (
@@ -541,7 +550,7 @@ class PSBTView:
                     self.input(i).verify(ignore_missing=True)
                     raise PSBTError("Input %d changed after it was checked" % i)
                 verified = fact & self._FACT_VERIFIED
-                commits = fact & need
+                commits = bool(fact & need)
             missing = missing or not verified
             committed = committed and bool(commits)
         if missing and not committed:
@@ -564,10 +573,10 @@ class PSBTView:
         _validate_verify_utxos(verify_utxos)
         if verify_utxos:
             self._verify_inputs()
-        else:
-            self._scan_inputs(verify=False)
+        # the amounts _verify_inputs() checked, from the same scan
+        utxos = self._scan_inputs(verify=False)
         total = 0
-        for i, utxo in enumerate(self._input_utxos):
+        for i, utxo in enumerate(utxos):
             if utxo is None:
                 raise PSBTError("Missing previous utxo on input %d" % i)
             total += utxo[0]
@@ -619,7 +628,7 @@ class PSBTView:
         clear_cache() forces a new pass.
         """
         if self._input_pins is not None:
-            return
+            return self._input_pins
         # grown per input: num_inputs is not trusted until every scope is read
         pins = bytearray()
         prevouts = hashlib.sha256()
@@ -643,6 +652,7 @@ class PSBTView:
         self._hash_sequence = sequences.digest()
         # set last, it marks the pass as complete
         self._input_pins = pins
+        return pins
 
     def _read_scope_outpoint(self, i):
         """Read the PSBTv2 input scope at the stream position.
@@ -655,7 +665,7 @@ class PSBTView:
         sizes = self.PSBTIN_CLS.OUTPOINT_FIELD_SIZES
         fields = {}
         while True:
-            key_len = compact.read_from(self.stream)
+            key_len = compact.read_size(self.stream)
             if key_len == 0:  # separator
                 break
             if key_len != 1:
@@ -683,8 +693,8 @@ class PSBTView:
 
     def _pinned_vin(self, i):
         """TransactionInput for input i from _pin_inputs(); reads no stream."""
-        self._pin_inputs()
-        pin = self._input_pins[self._PIN_SIZE * i : self._PIN_SIZE * (i + 1)]
+        pins = self._pin_inputs()
+        pin = pins[self._PIN_SIZE * i : self._PIN_SIZE * (i + 1)]
         return TransactionInput(
             bytes(reversed(pin[:32])),
             int.from_bytes(pin[32:36], "little"),
@@ -706,6 +716,7 @@ class PSBTView:
         if scope.txid != vin.txid or scope.vout != vin.vout or sequence != vin.sequence:
             raise PSBTError("Input %d changed after it was checked" % i)
 
+    # compress is not used here, but subclasses may use it
     def vin(self, i, compress=None):
         """Input i's outpoint and sequence, as read by _pin_inputs()."""
         if i < 0 or i >= self.num_inputs:
@@ -726,16 +737,41 @@ class PSBTView:
         """Read output i from the stream without checking it."""
         if self.tx:
             return self.tx.vout(i)
-
         self.seek_to_scope(self.num_inputs + i)
-        v = self.get_value(b"\x03", from_current=True)
-        value = int.from_bytes(v, "little")
+        return self._read_scope_output(i)
 
-        self.seek_to_scope(self.num_inputs + i)
-        v = self.get_value(b"\x04", from_current=True)
-        script_pubkey = Script(v)
+    # PSBT_OUT_AMOUNT and PSBT_OUT_SCRIPT
+    _OUTPUT_FIELDS = (b"\x03", b"\x04")
 
-        return TransactionOutput(value, script_pubkey)
+    def _read_scope_output(self, i):
+        """Read the amount and script of the PSBTv2 output scope at the stream
+        position. As in OutputScope, each key must match exactly and appear
+        once, and the amount is 8 bytes: a prefix match or a duplicate could
+        select another value than the one PSBT.parse() reads.
+        """
+        fields = {}
+        while True:
+            key_len = compact.read_size(self.stream)
+            if key_len == 0:  # separator
+                break
+            key = self.stream.read(1)
+            if len(key) != 1:
+                raise PSBTError("Truncated output %d" % i)
+            if key not in self._OUTPUT_FIELDS:
+                self.stream.seek(key_len - 1, 1)
+                skip_string(self.stream)
+                continue
+            if key_len != 1:
+                raise PSBTError("Invalid PSBTv2 field key in output %d" % i)
+            if key in fields:
+                raise PSBTError("Duplicated amount or script in output %d" % i)
+            fields[key] = read_string(self.stream)
+        if len(fields) != len(self._OUTPUT_FIELDS):
+            raise PSBTError("Missing amount or script in output %d" % i)
+        if len(fields[b"\x03"]) != 8:
+            raise PSBTError("Invalid amount in output %d" % i)
+        value = int.from_bytes(fields[b"\x03"], "little")
+        return TransactionOutput(value, Script(fields[b"\x04"]))
 
     @property
     def locktime(self):
@@ -834,7 +870,9 @@ class PSBTView:
         h.update(bytes([2 * ext_flag + int(annex is not None)]))
         if anyonecanpay:
             vin = self.vin(input_index)
-            h.update(vin.serialize())
+            # the outpoint only: BIP341 adds amount, script and sequence below
+            h.update(bytes(reversed(vin.txid)))
+            h.update(vin.vout.to_bytes(4, "little"))
             h.update(values[input_index].to_bytes(8, "little"))
             h.update(script_pubkeys[input_index].serialize())
             h.update(vin.sequence.to_bytes(4, "little"))
@@ -843,7 +881,7 @@ class PSBTView:
         if annex is not None:
             h.update(hashes.sha256(compact.to_bytes(len(annex)) + annex))
         if sh == SIGHASH.SINGLE:
-            h.update(self.vout(input_index).serialize())
+            h.update(hashes.sha256(self.vout(input_index).serialize()))
         if script is not None:
             h.update(
                 hashes.tagged_hash(
@@ -928,9 +966,10 @@ class PSBTView:
         # one output on the same index, others are empty
         elif sh == SIGHASH.SINGLE:
             h.update(compact.to_bytes(input_index + 1))
-            empty = TransactionOutput(0xFFFFFFFF, Script(b"")).serialize()
+            # Bitcoin Core blanks them as CTxOut(): value -1, empty script
+            empty = TransactionOutput(0xFFFFFFFFFFFFFFFF, Script(b"")).serialize()
             # this way we commit to input index
-            for i in range(input_index):
+            for _ in range(input_index):
                 h.update(empty)
             # last is ours
             h.update(self.vout(input_index).serialize())
@@ -951,10 +990,10 @@ class PSBTView:
 
         if inp.is_taproot:
             # Other inputs come from the per-view scan; this input from its scope
-            self._scan_inputs(verify=False)
+            utxos = self._scan_inputs(verify=False)
             values = []
             scripts = []
-            for idx, utxo in enumerate(self._input_utxos):
+            for idx, utxo in enumerate(utxos):
                 if idx == i:
                     utxo = (inp.utxo.value, inp.utxo.script_pubkey)
                 elif utxo is None:
@@ -1027,7 +1066,7 @@ class PSBTView:
         # negate if necessary
         pub = ec.PublicKey.from_xonly(key.xonly())
         # iterate over leafs and sign
-        for ctrl, sc in inp.taproot_scripts.items():
+        for sc in inp.taproot_scripts.values():
             if pub.xonly() not in sc:
                 continue
             leaf_version = sc[-1]
@@ -1180,7 +1219,7 @@ class PSBTView:
                 verify_utxos=False,
             )
             # sign with all derived keys
-            for prv, pub in derived_keypairs:
+            for prv, _pub in derived_keypairs:
                 counter += self.sign_input_with_tapkey(
                     prv,
                     i,
@@ -1202,12 +1241,19 @@ class PSBTView:
             sc = inp.signing_script
 
             # check if root is included in the script
+            root_signed = False
             if sec in sc.data or pkh in sc.data:
-                sig = root.sign(h)
+                # a descriptor key has no sign(): use its private key
+                signer = root.private_key if hasattr(root, "origin") else root
+                sig = signer.sign(h)
                 # sig plus sighash flag
                 inp.partial_sigs[rootpub] = sig.serialize() + bytes([inp_sighash])
                 counter += 1
+                root_signed = True
             for prv, pub in derived_keypairs:
+                # the root's own key, also listed in the derivations: signed above
+                if root_signed and pub == rootpub:
+                    continue
                 der_sec = pub.sec()
                 der_pkh = hashes.hash160(der_sec)
                 # same script-membership check as for the root key above -
@@ -1228,10 +1274,12 @@ class PSBTView:
         self, root, sig_stream, sighash=SIGHASH.DEFAULT, verify_utxos: bool = True
     ) -> int:
         """
-        Signs psbtview with root key (HDKey or similar) and writes per-input signatures to the sig_stream.
+        Signs psbtview with root key (HDKey or similar) and writes per-input
+        signatures to the sig_stream.
         It can be either a simple BytesIO object or a file stream open for writing.
         Returns number of signatures added to PSBT.
-        Sighash kwarg is set to SIGHASH.DEFAULT, for segwit and legacy it's replaced to SIGHASH.ALL
+        Sighash kwarg is set to SIGHASH.DEFAULT, for segwit and legacy it's
+        replaced to SIGHASH.ALL
         so if PSBT is asking to sign with a different sighash this function won't sign.
         If you want to sign with sighashes provided in the PSBT - set sighash=None.
         All input UTXOs are checked before the first signature is written, as in
@@ -1264,18 +1312,20 @@ class PSBTView:
         self,
         writable_stream,
         compress=None,
-        extra_input_streams=[],
-        extra_output_streams=[],
+        extra_input_streams=(),
+        extra_output_streams=(),
     ):
         """
         Writes PSBTView to stream.
         extra_input_streams and extra_output_streams
-        are streams with extra per-input and per-output data that should be written to stream as well.
+        are streams with extra per-input and per-output data that should be written
+        to stream as well.
         For example they can contain signatures or extra derivations.
 
         If compressed flag is used then only minimal number of fields will be writen:
         For psbtv0 it will have global tx and partial sigs for all inputs
-        For psbtv2 it will have version, tx_version, locktime, per-vin data, per-vout data and partial sigs
+        For psbtv2 it will have version, tx_version, locktime, per-vin data,
+        per-vout data and partial sigs
         """
         if compress is None:
             compress = self.compress

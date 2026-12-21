@@ -1,15 +1,31 @@
 from unittest import TestCase
 from embit.bip32 import HDKey
 from embit.networks import NETWORKS
-from embit.script import p2tr, p2wpkh, address_to_scriptpubkey
+from embit.script import Script, p2tr, p2wpkh, address_to_scriptpubkey
 from embit.descriptor import Descriptor
-from embit.psbt import CompressMode, DerivationPath, InputScope, PSBT, PSBTError
+from embit.psbt import (
+    CompressMode,
+    DerivationPath,
+    InputScope,
+    OutputScope,
+    PSBT,
+    PSBTError,
+)
 from embit.psbtview import PSBTView
 from embit.ec import PrivateKey, SchnorrSig, PublicKey
-from embit.transaction import SIGHASH, Transaction, TransactionInput, TransactionOutput
+from embit.hashes import tagged_hash
+from embit.transaction import (
+    SIGHASH,
+    Transaction,
+    TransactionError,
+    TransactionInput,
+    TransactionOutput,
+)
 from io import BytesIO
 from binascii import unhexlify
 from .test_psbt import _fee_attack_fixture
+from .test_psbt_versions import key_value
+from .vectors import psbts, section
 
 
 def _witness_only_fixture(types=("p2tr", "p2tr")):
@@ -105,9 +121,18 @@ DERIVED_ADDRESSES = [
     "bcrt1p5s4g6v365uu54hsz6cvkn4l45fds2p6nw55ucnskhaz3kars0x2qnpef89",
 ]
 
-# Test vector(s) from BIP-371:
-# Case: PSBT with one P2TR key only input with internal key and its derivation path (includes `PSBT_IN_TAP_BIP32_DERIVATION` and `PSBT_IN_TAP_INTERNAL_KEY`)
-TAPROOT_01 = "70736274ff010052020000000127744ababf3027fe0d6cf23a96eee2efb188ef52301954585883e69b6624b2420000000000ffffffff0148e6052a01000000160014768e1eeb4cf420866033f80aceff0f9720744969000000000001012b00f2052a010000002251205a2c2cf5b52cf31f83ad2e8da63ff03183ecd8f609c7510ae8a48e03910a07572116fe349064c98d6e2a853fa3c9b12bd8b304a19c195c60efa7ee2393046d3fa2321900772b2da75600008001000080000000800100000000000000011720fe349064c98d6e2a853fa3c9b12bd8b304a19c195c60efa7ee2393046d3fa232002202036b772a6db74d8753c98a827958de6c78ab3312109f37d3e0304484242ece73d818772b2da7540000800100008000000080000000000000000000"
+
+def bip371_valid(case):
+    """BIP371's valid PSBT of a case, from data/vectors, see its README.md."""
+    for name, raw, _ in psbts(section("bip-0371.mediawiki"))["valid"]:
+        if name == case:
+            return raw
+    raise ValueError(case)
+
+
+TAPROOT_01 = bip371_valid(
+    "PSBT with one P2TR key only input with internal key and its derivation path"
+)
 
 # Test vectors generated from master branch of Bitcoin Core
 KEY_A = HDKey.from_string(
@@ -269,7 +294,7 @@ class TaprootTest(TestCase):
     def test_taproot_internal_keyspend(self):
         """Should parse Taproot `PSBT_IN_TAP_BIP32_DERIVATION` field and populate
         `taproot_bip32_derivations` in each input."""
-        psbt_bytes = unhexlify(TAPROOT_01)
+        psbt_bytes = TAPROOT_01
         psbt_act = PSBT.parse(psbt_bytes)
         inp = psbt_act.inputs[0]
         self.assertTrue(inp.is_taproot)
@@ -317,6 +342,48 @@ class TaprootTest(TestCase):
         # check taptree signatures
         for sig in TAPTREE_SIGS[1:]:
             self.assertTrue(sig in psbt.inputs[0].taproot_sigs.values())
+
+    def test_sign_taptree_with_explicit_sighash(self):
+        """A sighash other than SIGHASH_DEFAULT is appended to every Taproot
+        signature, key path and script path (BIP341), and each signature
+        verifies against the sighash of its leaf."""
+        psbt = PSBT.from_string(TAPTREE_PSBT)
+        for key in TAPTREE_KEYS:
+            psbt.sign_with(key, SIGHASH.ALL)
+        inp = psbt.inputs[0]
+        witness = inp.final_scriptwitness.items[0]
+        self.assertEqual(len(witness), 65)
+        self.assertEqual(witness[64], SIGHASH.ALL)
+        self.assertEqual(inp.taproot_key_sig, witness)
+        leaves = {}
+        for sc in inp.taproot_scripts.values():
+            script = Script(sc[:-1])
+            leaf = tagged_hash("TapLeaf", bytes([sc[-1]]) + script.serialize())
+            leaves[leaf] = (script, sc[-1])
+        self.assertEqual(len(inp.taproot_sigs), len(TAPTREE_SIGS) - 1)
+        for (pub, leaf), sig in inp.taproot_sigs.items():
+            self.assertEqual(len(sig), 65)
+            self.assertEqual(sig[64], SIGHASH.ALL)
+            script, leaf_version = leaves[leaf]
+            h = psbt.sighash(
+                0,
+                sighash=SIGHASH.ALL,
+                ext_flag=1,
+                script=script,
+                leaf_version=leaf_version,
+            )
+            self.assertTrue(pub.schnorr_verify(SchnorrSig.parse(sig[:64]), h))
+
+    def test_tapkey_skips_an_input_that_is_not_taproot(self):
+        """sign_input_with_tapkey() adds nothing to a SegWit v0 input."""
+        root, honest, _ = _fee_attack_fixture()
+        inp = honest.inputs[0]
+        self.assertFalse(inp.is_taproot)
+        self.assertEqual(honest.sign_input_with_tapkey(root.derive([0]).key, 0), 0)
+        self.assertIsNone(inp.final_scriptwitness)
+        self.assertIsNone(inp.taproot_key_sig)
+        self.assertFalse(inp.taproot_sigs)
+        self.assertFalse(inp.partial_sigs)
 
     def test_owns(self):
         d = Descriptor.from_string("tr(%s/86h/1h/0h/{0,1}/*)" % KEY_A)
@@ -637,3 +704,73 @@ class TaprootTest(TestCase):
                     else:
                         view.sign_with(keys[target], sigs)
                 self.assertEqual(_released_witnesses(sigs), [])
+
+    def test_taproot_input_field_sizes(self):
+        """BIP371 signatures are 64 or 65 bytes, and a leaf script is keyed by
+        a BIP341 control block of 33 + 32m bytes (m <= 128) and ends with its
+        leaf version. Any size used to be accepted."""
+        xonly = unhexlify(
+            "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        )
+        script_sig_key = b"\x14" + xonly + bytes(32)
+        cases = []
+        for size, valid in ((64, True), (65, True), (0, False), (63, False)):
+            cases.append((b"\x13", bytes(size), valid))
+            cases.append((script_sig_key, bytes(size), valid))
+        cases.append((script_sig_key, bytes(66), False))
+        for size, valid in (
+            (33, True),
+            (65, True),
+            (33 + 32 * 128, True),
+            (0, False),
+            (32, False),
+            (34, False),
+            (96, False),
+            (98, False),
+            (33 + 32 * 129, False),
+        ):
+            cases.append((b"\x15" + bytes(size), b"\x51\xc0", valid))
+        cases.append((b"\x15" + bytes(33), b"", False))
+        for key, value, valid in cases:
+            data = key_value(key, value) + b"\x00"
+            if valid:
+                InputScope.read_from(BytesIO(data))
+            else:
+                with self.assertRaises(PSBTError):
+                    InputScope.read_from(BytesIO(data))
+
+    def test_taproot_internal_key_and_merkle_root_fields(self):
+        """BIP371's PSBT_IN_TAP_INTERNAL_KEY, PSBT_IN_TAP_MERKLE_ROOT and
+        PSBT_OUT_TAP_INTERNAL_KEY keys have no key data, and the Merkle root
+        is a 32-byte hash. Key data and roots of any size were accepted."""
+        xonly = unhexlify(
+            "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        )
+        for cls, key, value in (
+            (InputScope, b"\x17", xonly),
+            (InputScope, b"\x18", bytes(range(32))),
+            (OutputScope, b"\x05", xonly),
+        ):
+            scope = cls.read_from(BytesIO(key_value(key, value) + b"\x00"))
+            self.assertEqual(scope.serialize(), key_value(key, value) + b"\x00")
+            for extra in (b"\x00", xonly):
+                data = key_value(key + extra, value) + b"\x00"
+                with self.assertRaises(PSBTError):
+                    cls.read_from(BytesIO(data))
+        for size in (0, 31, 33, 64):
+            data = key_value(b"\x18", bytes(size)) + b"\x00"
+            with self.assertRaises(PSBTError):
+                InputScope.read_from(BytesIO(data))
+
+    def test_single_sighash_needs_an_output(self):
+        """BIP341 fails SIGHASH_SINGLE when no output has the input's index;
+        Transaction.sighash_taproot() raised IndexError."""
+        tx = Transaction(
+            vin=[TransactionInput(bytes(32), 0), TransactionInput(bytes(32), 1)],
+            vout=[TransactionOutput(1000, Script(b"\x51"))],
+        )
+        scripts = [Script(b"\x51\x20" + bytes(32))] * 2
+        for sighash in (SIGHASH.SINGLE, SIGHASH.SINGLE | SIGHASH.ANYONECANPAY):
+            tx.sighash_taproot(0, scripts, [1000, 1000], sighash=sighash)
+            with self.assertRaises(TransactionError):
+                tx.sighash_taproot(1, scripts, [1000, 1000], sighash=sighash)

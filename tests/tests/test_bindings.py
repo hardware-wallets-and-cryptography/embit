@@ -3,10 +3,11 @@ import inspect
 import re
 from binascii import hexlify
 from hashlib import sha256
-from unittest import TestCase, skipUnless
+from unittest import TestCase
 from embit.ec import PrivateKey
 from embit.util import py_secp256k1
 from embit.util.key import SECP256K1_ORDER
+from .backend import skip_unless_backend
 
 try:
     from embit.util import ctypes_secp256k1
@@ -53,12 +54,12 @@ _SCHNORR_AVAILABLE = all(
 )
 
 
-@skipUnless(
+@skip_unless_backend(
     _CTYPES_AVAILABLE,
     "libsecp256k1 ctypes backend unavailable; pure-Python fallback in use",
 )
 class BindingsTest(TestCase):
-    @skipUnless(
+    @skip_unless_backend(
         _ctypes_has_symbol("secp256k1_ecdh"),
         "ctypes backend missing secp256k1_ecdh; skipping its binding check",
     )
@@ -147,7 +148,7 @@ class BindingsTest(TestCase):
             ctypes_secp256k1.ec_pubkey_add(pub1, b"9" * 32),
         )
 
-    @skipUnless(
+    @skip_unless_backend(
         _SCHNORR_AVAILABLE,
         "ctypes backend missing schnorr symbols; skipping parity checks",
     )
@@ -187,7 +188,7 @@ class BindingsTest(TestCase):
                 py_secp256k1.keypair_create(secret),
             )
 
-    @skipUnless(
+    @skip_unless_backend(
         _RECOVERY_AVAILABLE,
         "ctypes backend missing recovery symbols; skipping parity checks",
     )
@@ -205,7 +206,30 @@ class BindingsTest(TestCase):
             pub2 = py_secp256k1.ecdsa_recover(sig + bytes([i]), msg)
             self.assertEqual(pub, pub2)
 
-    @skipUnless(
+    @skip_unless_backend(
+        _RECOVERY_AVAILABLE,
+        "ctypes backend missing recovery symbols; skipping parity checks",
+    )
+    def test_recovery_ids_are_checked(self):
+        # libsecp256k1 takes the recovery ids 0 to 3: its illegal argument
+        # callback aborted the process for others, and recovering used the
+        # last two bits of a larger id. The pure-Python backend accepted 4.
+        msg, secret = b"2" * 32, b"1" * 32
+        for secp256k1 in (ctypes_secp256k1, py_secp256k1):
+            sig = secp256k1.ecdsa_sign_recoverable(msg, secret)
+            compact, recid = secp256k1.ecdsa_recoverable_signature_serialize_compact(
+                sig
+            )
+            parsed = secp256k1.ecdsa_recoverable_signature_parse_compact(compact, recid)
+            self.assertEqual(parsed, sig)
+            for bad in (-1, 4, 5, 255):
+                with self.assertRaises(ValueError):
+                    secp256k1.ecdsa_recoverable_signature_parse_compact(compact, bad)
+            for bad in (4, 5, 255):
+                with self.assertRaises(ValueError):
+                    secp256k1.ecdsa_recover(sig[:64] + bytes([bad]), msg)
+
+    @skip_unless_backend(
         _RECOVERY_AVAILABLE,
         "ctypes backend missing recovery symbols; skipping parity checks",
     )
@@ -228,16 +252,17 @@ class BindingsTest(TestCase):
 
     def test_negating_an_invalid_secret(self):
         # libsecp256k1 refuses to negate a secret of 0 or n or more. The ctypes
-        # backend ignored that and returned the secret 0.
+        # backend ignored that and returned the secret 0; the pure-Python
+        # backend returned n or 0, or raised OverflowError.
         n = SECP256K1_ORDER
-        for secp256k1 in (ctypes_secp256k1,):
+        for secp256k1 in (ctypes_secp256k1, py_secp256k1):
             negated = secp256k1.ec_privkey_negate((1).to_bytes(32, "big"))
             self.assertEqual(negated, (n - 1).to_bytes(32, "big"))
             for secret in (0, n, n + 1, 2**256 - 1):
                 with self.assertRaises(ValueError):
                     secp256k1.ec_privkey_negate(secret.to_bytes(32, "big"))
 
-    @skipUnless(
+    @skip_unless_backend(
         _SCHNORR_AVAILABLE,
         "ctypes backend missing schnorr symbols; skipping parity checks",
     )
@@ -259,7 +284,7 @@ class BindingsTest(TestCase):
                 with self.assertRaises(ValueError, msg=(name, len(bad))):
                     c(msg, secret, None, bad)
 
-    @skipUnless(
+    @skip_unless_backend(
         _SCHNORR_AVAILABLE,
         "ctypes backend missing schnorr symbols; skipping parity checks",
     )

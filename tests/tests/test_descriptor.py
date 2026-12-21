@@ -178,7 +178,7 @@ class DescriptorTest(TestCase):
             # # LIANA_MINISCRIPT_DESCRIPTOR
             "wsh(or_d(pk([55f8fc5d/48'/0'/0'/2']xpub6EKmKYGYc1WY6t9d3d9SksR8keSaPZbFa6tqsGiH4xVxx8d2YyxSX7WG6yXEX3CmG54dPCxaapDw1XsjwCmfoqP7tbsAeqMVfKvqSAu4ndy/<0;1>/*),and_v(v:pkh([3e15470d/48'/0'/0'/2']xpub6F2P6Pz5KLPgCc6pTBd2xxCunaSYWc8CdkL28W5z15pJrN3aCYY7mCUAkCMtqrgT2wdhAGgRnJxAkCCUpGKoXKxQ57yffEGmPwtYA3DEXwu/<0;1>/*),older(6))))#x09nw3rv",
             # # LIANA_TAPROOT_MINISCRIPT_DESCRIPTOR
-            "tr([55f8fc5d/48'/0'/0'/2']xpub6EKmKYGYc1WY6t9d3d9SksR8keSaPZbFa6tqsGiH4xVxx8d2YyxSX7WG6yXEX3CmG54dPCxaapDw1XsjwCmfoqP7tbsAeqMVfKvqSAu4ndy/<0;1>/*,and_v(v:pk([3e15470d/48'/0'/0'/2']xpub6F2P6Pz5KLPgCc6pTBd2xxCunaSYWc8CdkL28W5z15pJrN3aCYY7mCUAkCMtqrgT2wdhAGgRnJxAkCCUpGKoXKxQ57yffEGmPwtYA3DEXwu/<4;2>/*),older(6)))#qjluv5ue",
+            "tr([55f8fc5d/48'/0'/0'/2']xpub6EKmKYGYc1WY6t9d3d9SksR8keSaPZbFa6tqsGiH4xVxx8d2YyxSX7WG6yXEX3CmG54dPCxaapDw1XsjwCmfoqP7tbsAeqMVfKvqSAu4ndy/<0;1>/*,and_v(v:pk([3e15470d/48'/0'/0'/2']xpub6F2P6Pz5KLPgCc6pTBd2xxCunaSYWc8CdkL28W5z15pJrN3aCYY7mCUAkCMtqrgT2wdhAGgRnJxAkCCUpGKoXKxQ57yffEGmPwtYA3DEXwu/<4;2>/*),older(6)))#d666ke4x",
             # # LIANA_TAP_EXPANDING_MINISCRIPT_DESCRIPTOR
             "tr(xpub661MyMwAqRbcFHMDceyRcHhEfeDBXneBmbTnqujM6EumzeNcd8wrs3SHGzkETt7dDwqSCmDJx2rz6uKEddXRcYUWuAu6rkaj4L2QuVxqNUS/<0;1>/*,{and_v(v:multi_a(2,[55f8fc5d/48'/0'/0'/2']xpub6EKmKYGYc1WY6t9d3d9SksR8keSaPZbFa6tqsGiH4xVxx8d2YyxSX7WG6yXEX3CmG54dPCxaapDw1XsjwCmfoqP7tbsAeqMVfKvqSAu4ndy/<2;3>/*,[3e15470d/48'/0'/0'/2']xpub6F2P6Pz5KLPgCc6pTBd2xxCunaSYWc8CdkL28W5z15pJrN3aCYY7mCUAkCMtqrgT2wdhAGgRnJxAkCCUpGKoXKxQ57yffEGmPwtYA3DEXwu/<2;3>/*,[d3a80c8b/48'/0'/0'/2']xpub6FKYY6y3oVi7ihSCszFKRSeZj5SzrfSsUFXhKqjMV4iigrLhxwMX3mrjioNyLTZ5iD3u4wU9S3tyzpJGxhd5geaXoQ68jGz2M6dfh2zJrUv/<0;1>/*),older(65535)),multi_a(2,[55f8fc5d/48'/0'/0'/2']xpub6EKmKYGYc1WY6t9d3d9SksR8keSaPZbFa6tqsGiH4xVxx8d2YyxSX7WG6yXEX3CmG54dPCxaapDw1XsjwCmfoqP7tbsAeqMVfKvqSAu4ndy/<0;1>/*,[3e15470d/48'/0'/0'/2']xpub6F2P6Pz5KLPgCc6pTBd2xxCunaSYWc8CdkL28W5z15pJrN3aCYY7mCUAkCMtqrgT2wdhAGgRnJxAkCCUpGKoXKxQ57yffEGmPwtYA3DEXwu/<0;1>/*)})#uyj29ygt",
             # # UNSORTED_MULTISIG_DESCRIPTOR
@@ -221,11 +221,11 @@ class DescriptorTest(TestCase):
         # invalid
         keys = [
             # # LIANA_MINISCRIPT_DESCRIPTOR
-            "wsh(or_d(pk([55f8fc5d/48'/0'/0'/2']xpub6EKmKYGYc1WY6t9d3d9SksR8keSaPZbFa6tqsGiH4xVxx8d2YyxSX7WG6yXEX3CmG54dPCxaapDw1XsjwCmfoqP7tbsAeqMVfKvqSAu4ndy/<0;1;2>/*),and_v(v:pkh([3e15470d/48'/0'/0'/2']xpub6F2P6Pz5KLPgCc6pTBd2xxCunaSYWc8CdkL28W5z15pJrN3aCYY7mCUAkCMtqrgT2wdhAGgRnJxAkCCUpGKoXKxQ57yffEGmPwtYA3DEXwu/<0;1>/*),older(6))))#x09nw3rv",
+            "wsh(or_d(pk([55f8fc5d/48'/0'/0'/2']xpub6EKmKYGYc1WY6t9d3d9SksR8keSaPZbFa6tqsGiH4xVxx8d2YyxSX7WG6yXEX3CmG54dPCxaapDw1XsjwCmfoqP7tbsAeqMVfKvqSAu4ndy/<0;1;2>/*),and_v(v:pkh([3e15470d/48'/0'/0'/2']xpub6F2P6Pz5KLPgCc6pTBd2xxCunaSYWc8CdkL28W5z15pJrN3aCYY7mCUAkCMtqrgT2wdhAGgRnJxAkCCUpGKoXKxQ57yffEGmPwtYA3DEXwu/<0;1>/*),older(6))))#x4eunkev",
             # # UNRELATED_MINISCRIPT_DESCRIPTOR
-            "wsh(or_d(multi(2,[1f280825/48'/1'/0'/2']tpubDEx7EkaqE8rG5NsCrijASmBjWiNv6teugndQCs4YN6JDS4hpJ3QtSC4ifPAcE7LQXtjRgB96trmEucoLbsiYYMuvLthymAhssZQpEPPb1pU/<0;1>/*,[e1efb2e7/48'/1'/0'/2']tpubDFhm1JYGdsR6Uv7SvXVd6JfjVkYimPDizEwwXRR9EhESpMhx3qL9nVjpfbtPRLzicWhYkMF4mn4AuZ4zYDjNMvuWSqugFBEJnYsMJurmbLM/<0;1>/*),and_v(v:thresh(2,pkh([1f280825/48'/1'/0'/2']tpubDEx7EkaqE8rG5NsCrijASmBjWiNv6teugndQCs4YN6JDS4hpJ3QtSC4ifPAcE7LQXtjRgB96trmEucoLbsiYYMuvLthymAhssZQpEPPb1pU/<2;3>/*),a:pkh([e1efb2e7/48'/1'/0'/2']tpubDFhm1JYGdsR6Uv7SvXVd6JfjVkYimPDizEwwXRR9EhESpMhx3qL9nVjpfbtPRLzicWhYkMF4mn4AuZ4zYDjNMvuWSqugFBEJnYsMJurmbLM/<2;3>/*),a:pkh([b32caab5/48'/1'/0'/2']tpubDEwY4xag4eQabW74PwS8BZb3aYy9mBzBffzBKqS74NjxzaDHodGGqfFLumwQGM5JYExNjs1mG3u8MaeEr94HNmxTaBPHERkoJXEcZ12aPdF/<0;1;2>/*)),older(144))))#tfk3syfj",
+            "wsh(or_d(multi(2,[1f280825/48'/1'/0'/2']tpubDEx7EkaqE8rG5NsCrijASmBjWiNv6teugndQCs4YN6JDS4hpJ3QtSC4ifPAcE7LQXtjRgB96trmEucoLbsiYYMuvLthymAhssZQpEPPb1pU/<0;1>/*,[e1efb2e7/48'/1'/0'/2']tpubDFhm1JYGdsR6Uv7SvXVd6JfjVkYimPDizEwwXRR9EhESpMhx3qL9nVjpfbtPRLzicWhYkMF4mn4AuZ4zYDjNMvuWSqugFBEJnYsMJurmbLM/<0;1>/*),and_v(v:thresh(2,pkh([1f280825/48'/1'/0'/2']tpubDEx7EkaqE8rG5NsCrijASmBjWiNv6teugndQCs4YN6JDS4hpJ3QtSC4ifPAcE7LQXtjRgB96trmEucoLbsiYYMuvLthymAhssZQpEPPb1pU/<2;3>/*),a:pkh([e1efb2e7/48'/1'/0'/2']tpubDFhm1JYGdsR6Uv7SvXVd6JfjVkYimPDizEwwXRR9EhESpMhx3qL9nVjpfbtPRLzicWhYkMF4mn4AuZ4zYDjNMvuWSqugFBEJnYsMJurmbLM/<2;3>/*),a:pkh([b32caab5/48'/1'/0'/2']tpubDEwY4xag4eQabW74PwS8BZb3aYy9mBzBffzBKqS74NjxzaDHodGGqfFLumwQGM5JYExNjs1mG3u8MaeEr94HNmxTaBPHERkoJXEcZ12aPdF/<0;1;2>/*)),older(144))))#rvls2xxl",
             # # liana miniscript wsh single primary key anytime, else a secondary key after 6 confirmations
-            "wsh(or_d(pk([d63dc4a7/48'/1'/0'/2']tpubDEXCvh2aPYzMz2xfgsh9ZM6dQZxioYfCafUgw16keqschYbED4VeS46Qhr7EoonDHNr9dSsKPEGeRP5WRzDGdY3aazneR7wKmtDVNTf6qic/<0;1>/*),and_v(v:pkh([c98cbe58/48'/1'/0'/2']tpubDFXZ3rcRyvU6AvNrb4kRQFomJbtCTCyMX9jDJmfN5XfHLEAZq7a8h3CrYDZYtdexk6XWfT5DB8PYgySWA5GSdyWdzWwveQcbrzvVQw3u7bV/*),older(6))))#szdmyf2d",
+            "wsh(or_d(pk([d63dc4a7/48'/1'/0'/2']tpubDEXCvh2aPYzMz2xfgsh9ZM6dQZxioYfCafUgw16keqschYbED4VeS46Qhr7EoonDHNr9dSsKPEGeRP5WRzDGdY3aazneR7wKmtDVNTf6qic/<0;1>/*),and_v(v:pkh([c98cbe58/48'/1'/0'/2']tpubDFXZ3rcRyvU6AvNrb4kRQFomJbtCTCyMX9jDJmfN5XfHLEAZq7a8h3CrYDZYtdexk6XWfT5DB8PYgySWA5GSdyWdzWwveQcbrzvVQw3u7bV/*),older(6))))#ja4mzecv",
         ]
         for d in keys:
             with self.assertRaises(DescriptorError):
@@ -296,11 +296,11 @@ class DescriptorTest(TestCase):
     def test_miniscript_compat(self):
         """Test we can parse Miniscript Descriptors created by other implementations"""
         generalistic_descs = [
-            "wsh(thresh(1,pk(xpub6BaZSKgpaVvibu2k78QsqeDWXp92xLHZxiu1WoqLB9hKhsBf3miBUDX7PJLgSPvkj66ThVHTqdnbXpeu8crXFmDUd4HeM4s4miQS2xsv3Qb/*)))#cwycq5x",
+            "wsh(thresh(1,pk(xpub6BaZSKgpaVvibu2k78QsqeDWXp92xLHZxiu1WoqLB9hKhsBf3miBUDX7PJLgSPvkj66ThVHTqdnbXpeu8crXFmDUd4HeM4s4miQS2xsv3Qb/*)))#cwycq5xu",
             "wsh(multi(2,xpub6AHA9hZDN11k2ijHMeS5QqHx2KP9aMBRhTDqANMnwVtdyw2TDYRmF8PjpvwUFcL1Et8Hj59S3gTSMcUQ5gAqTz3Wd8EsMTmF3DChhqPQBnU/*,xpub6AaffFGfH6WXfm6pwWzmUMuECQnoLeB3agMKaLyEBZ5ZVfwtnS5VJKqXBt8o5ooCWVy2H87GsZshp7DeKE25eWLyd1Ccuh2ZubQUkgpiVux/*))#n3cj9mhy",
             "wsh(andor(thresh(1,pk(xpub6BaZSKgpaVvibu2k78QsqeDWXp92xLHZxiu1WoqLB9hKhsBf3miBUDX7PJLgSPvkj66ThVHTqdnbXpeu8crXFmDUd4HeM4s4miQS2xsv3Qb/*)),and_v(v:multi(2,03b506a1dbe57b4bf48c95e0c7d417b87dd3b4349d290d2e7e9ba72c912652d80a,0295e7f5d12a2061f1fd2286cefec592dff656a19f55f4f01305d6aa56630880ce),older(6)),thresh(2,pkh(xpub6AHA9hZDN11k2ijHMeS5QqHx2KP9aMBRhTDqANMnwVtdyw2TDYRmF8PjpvwUFcL1Et8Hj59S3gTSMcUQ5gAqTz3Wd8EsMTmF3DChhqPQBnU/*),a:pkh(xpub6AaffFGfH6WXfm6pwWzmUMuECQnoLeB3agMKaLyEBZ5ZVfwtnS5VJKqXBt8o5ooCWVy2H87GsZshp7DeKE25eWLyd1Ccuh2ZubQUkgpiVux/*))))#76jsyzdg",
             "wsh(or_d(pk([40259ab7/48'/1'/0'/2']tpubDFcY6nTiMAWBd5d2bS8JZvjcaLjC6GE6XnPAJAPUkVj5wa5Pyb4gumx1ZWvnXQ8tmorCmpAyai69K9hD2mGQUeNkuXfjztsfqnE5FMk1CCh/<0;1>/*),and_v(v:pkh([842a626e/48'/1'/0'/2']tpubDENBboujRvpkS8SgZsrpqG2BCUBoaAc4c57jHFe1NwKAtfVjDZDUadQKYv4pkAEF2afPv6TtQ2BoYFJAPLbuKpL1usiySERZekGo4JmnWhh/<0;1>/*),older(65535))))#deguz53x",
-            "wsh(or_d(pk([40259ab7/48h/1h/0h/2h]tpubDFcY6nTiMAWBd5d2bS8JZvjcaLjC6GE6XnPAJAPUkVj5wa5Pyb4gumx1ZWvnXQ8tmorCmpAyai69K9hD2mGQUeNkuXfjztsfqnE5FMk1CCh/<0;1>/*),and_v(v:pkh([842a626e/48H/1H/0H/2H]tpubDENBboujRvpkS8SgZsrpqG2BCUBoaAc4c57jHFe1NwKAtfVjDZDUadQKYv4pkAEF2afPv6TtQ2BoYFJAPLbuKpL1usiySERZekGo4JmnWhh/<0;1>/*),older(65535))))#deguz53x",
+            "wsh(or_d(pk([40259ab7/48h/1h/0h/2h]tpubDFcY6nTiMAWBd5d2bS8JZvjcaLjC6GE6XnPAJAPUkVj5wa5Pyb4gumx1ZWvnXQ8tmorCmpAyai69K9hD2mGQUeNkuXfjztsfqnE5FMk1CCh/<0;1>/*),and_v(v:pkh([842a626e/48H/1H/0H/2H]tpubDENBboujRvpkS8SgZsrpqG2BCUBoaAc4c57jHFe1NwKAtfVjDZDUadQKYv4pkAEF2afPv6TtQ2BoYFJAPLbuKpL1usiySERZekGo4JmnWhh/<0;1>/*),older(65535))))#0c289srf",
             "wsh(and_v(v:0,and_v(v:pk([40259ab7/48h/1h/0h/2h]tpubDFcY6nTiMAWBd5d2bS8JZvjcaLjC6GE6XnPAJAPUkVj5wa5Pyb4gumx1ZWvnXQ8tmorCmpAyai69K9hD2mGQUeNkuXfjztsfqnE5FMk1CCh/<0;1>/*),pk([40259ab7/48h/1h/0h/2h]tpubDFcY6nTiMAWBd5d2bS8JZvjcaLjC6GE6XnPAJAPUkVj5wa5Pyb4gumx1ZWvnXQ8tmorCmpAyai69K9hD2mGQUeNkuXfjztsfqnE5FMk1CCh/<0;1>/*))))",
             "wsh(and_v(v:0,and_v(v:0,0)))",
         ]
@@ -348,6 +348,187 @@ class DescriptorTest(TestCase):
             self.assertEqual(d.is_sorted, is_sorted)
 
             assert n_branches == d.num_branches
+
+    def test_descriptor_kinds(self):
+        """scriptpubkey_type() names the type of the scripts a descriptor
+        derives; the kind flags and the policy summaries follow the form."""
+        root, xpubs, _ = _account_keys()
+        for name, text in _descriptor_forms(xpubs):
+            d = Descriptor.from_string(text)
+            derived = d.derive(5, branch_index=1)
+            spk = derived.script_pubkey()
+            self.assertEqual(d.scriptpubkey_type(), spk.script_type())
+            top = derived.witness_script() or derived.redeem_script() or spk
+            self.assertEqual(d.script_len, len(top.data))
+            flags = (
+                bool(d.is_wrapped),
+                bool(d.is_legacy),
+                bool(d.is_segwit),
+                bool(d.is_pkh),
+                bool(d.is_taproot),
+            )
+            # wrapped, legacy, segwit, single-key, taproot
+            self.assertEqual(flags, DESCRIPTOR_KINDS[name][0], name)
+            self.assertEqual(d.brief_policy, DESCRIPTOR_KINDS[name][1], name)
+            self.assertEqual(d.full_policy, DESCRIPTOR_KINDS[name][2], name)
+
+    def test_owns_and_check_derivation(self):
+        """owns() accepts an input or output whose script is the one the
+        descriptor derives at the path of its BIP32 derivation, and nothing
+        else; check_derivation() finds that path."""
+        from embit.psbt import DerivationPath, InputScope, OutputScope
+        from embit.transaction import TransactionOutput
+
+        root, xpubs, accounts = _account_keys()
+        path = [0x80000000, 1, 5]  # account 0h, change branch, index 5
+        pub = accounts[0].derive([1, 5]).get_public_key()
+        hexkey = hexlify(ec.PrivateKey(b"\x07" * 32).get_public_key().sec()).decode()
+        forms = _descriptor_forms(xpubs) + [
+            # an internal key that isn't extended, a leaf key that is
+            ("tr-hex", "tr(%s,pk(%s/<0;1>/*))" % (hexkey[2:], xpubs[0])),
+        ]
+        for name, text in forms:
+            d = Descriptor.from_string(text)
+            der = DerivationPath(root.my_fingerprint, path)
+            self.assertEqual(d.check_derivation(der), (5, 1))
+            other_fp = DerivationPath(b"\x00" * 4, path)
+            self.assertIsNone(d.check_derivation(other_fp))
+            spk = d.derive(5, branch_index=1).script_pubkey()
+            wrong = d.derive(6, branch_index=1).script_pubkey()
+            for script_pubkey, derivation, owned in (
+                (spk, der, True),
+                (wrong, der, False),
+                (spk, other_fp, False),
+                (spk, None, False),
+            ):
+                for cls in (InputScope, OutputScope):
+                    scope = cls()
+                    if cls is InputScope:
+                        scope.witness_utxo = TransactionOutput(1000, script_pubkey)
+                    else:
+                        scope.script_pubkey = script_pubkey
+                    if derivation is not None and d.is_taproot:
+                        scope.taproot_bip32_derivations[pub] = ([], derivation)
+                    elif derivation is not None:
+                        scope.bip32_derivations[pub] = derivation
+                    self.assertEqual(d.owns(scope), owned, name)
+            # no script, or a script of another type
+            self.assertFalse(d.owns(OutputScope()))
+            scope = OutputScope()
+            scope.script_pubkey = spk
+            scope.bip32_derivations[pub] = der
+            for _, another in _descriptor_forms(xpubs):
+                other = Descriptor.from_string(another)
+                if other.scriptpubkey_type() != d.scriptpubkey_type():
+                    self.assertFalse(other.owns(scope))
+        # a key that isn't extended has no derivation to match
+        d = Descriptor.from_string("wpkh(%s)" % hexkey)
+        scope = OutputScope()
+        scope.script_pubkey = d.script_pubkey()
+        scope.bip32_derivations[pub] = DerivationPath(root.my_fingerprint, path)
+        self.assertFalse(d.owns(scope))
+        self.assertIsNone(d.check_derivation(scope.bip32_derivations[pub]))
+
+    def test_to_public_and_branch(self):
+        """to_public() replaces every private key by its public key and
+        keeps the scripts; branch(b) derives like derive(i, branch_index=b)."""
+        root, xpubs, accounts = _account_keys()
+        xprvs = [
+            "[%s/%dh]%s" % (hexlify(root.my_fingerprint).decode(), i, a.to_base58())
+            for i, a in enumerate(accounts)
+        ]
+        for template in (
+            "wsh(and_v(v:pk(%s/<0;1>/*),pk(%s/<0;1>/*)))",
+            "tr(%s/<0;1>/*,{pk(%s/<0;1>/*),pk(%s/<0;1>/*)})",
+            "wpkh(%s/<0;1>/*)",
+        ):
+            n = template.count("%s")
+            d = Descriptor.from_string(template % tuple(xprvs[:n]))
+            public = d.to_public()
+            self.assertTrue(all(k.is_private for k in d.keys))
+            self.assertFalse(any(k.is_private for k in public.keys))
+            self.assertEqual(str(public), template % tuple(xpubs[:n]))
+            for b in (0, 1):
+                expected = d.derive(3, branch_index=b).script_pubkey()
+                self.assertEqual(
+                    public.derive(3, branch_index=b).script_pubkey(), expected
+                )
+                self.assertEqual(d.branch(b).derive(3).script_pubkey(), expected)
+                self.assertEqual(d.branch(b).num_branches, 1)
+
+    def test_constructor_checks(self):
+        """A descriptor needs a key, miniscript or tree, and its top-level
+        miniscript must be of type B (BIP379)."""
+        with self.assertRaises(DescriptorError):
+            Descriptor()
+        key = hexlify(ec.PrivateKey(b"\x07" * 32).get_public_key().sec()).decode()
+        with self.assertRaises(DescriptorError) as error:
+            Descriptor.from_string("wsh(v:pk(%s))" % key)
+        self.assertEqual(str(error.exception), "Top level miniscript should be 'B'")
+
+
+DESCRIPTOR_KINDS = {
+    # name: ((wrapped, legacy, segwit, single key, taproot), brief, full policy)
+    "pkh": ((False, True, False, True, False), "single key", "single key"),
+    "wpkh": ((False, False, True, True, False), "single key", "single key"),
+    "sh-wpkh": ((True, False, True, True, False), "single key", "single key"),
+    "sh-multi": (
+        (False, True, False, False, False),
+        "1 of 2 multisig",
+        "1 of 2 multisig",
+    ),
+    "wsh-sortedmulti": (
+        (False, False, True, False, False),
+        "2 of 3 multisig (sorted)",
+        "2 of 3 multisig (sorted)",
+    ),
+    "sh-wsh-multi": (
+        (True, False, True, False, False),
+        "2 of 2 multisig",
+        "2 of 2 multisig",
+    ),
+    "wsh-miniscript": (
+        (False, False, True, False, False),
+        "miniscript",
+        "and_v(v:pk(A),pk(B))",
+    ),
+    "tr": ((False, False, True, False, True), "single key", "single key"),
+    "tr-tree": (
+        (False, False, True, False, True),
+        "taptree",
+        "tr(A,{pk(B),pk(C)})",
+    ),
+}
+
+
+def _account_keys():
+    """A root key, three account xpubs with their origins, and the accounts."""
+    from embit.bip32 import HDKey
+
+    root = HDKey.from_seed(bytes(range(32)))
+    fp = hexlify(root.my_fingerprint).decode()
+    accounts = [root.derive([0x80000000 + i]) for i in range(3)]
+    xpubs = [
+        "[%s/%dh]%s" % (fp, i, a.to_public().to_base58())
+        for i, a in enumerate(accounts)
+    ]
+    return root, xpubs, accounts
+
+
+def _descriptor_forms(xpubs):
+    """(name, descriptor) for each form, every key ranged with <0;1>/*."""
+    k = [x + "/<0;1>/*" for x in xpubs]
+    return [
+        ("pkh", "pkh(%s)" % k[0]),
+        ("wpkh", "wpkh(%s)" % k[0]),
+        ("sh-wpkh", "sh(wpkh(%s))" % k[0]),
+        ("sh-multi", "sh(multi(1,%s,%s))" % (k[0], k[1])),
+        ("wsh-sortedmulti", "wsh(sortedmulti(2,%s,%s,%s))" % tuple(k)),
+        ("sh-wsh-multi", "sh(wsh(multi(2,%s,%s)))" % (k[0], k[1])),
+        ("wsh-miniscript", "wsh(and_v(v:pk(%s),pk(%s)))" % (k[0], k[1])),
+        ("tr", "tr(%s)" % k[0]),
+        ("tr-tree", "tr(%s,{pk(%s),pk(%s)})" % tuple(k)),
+    ]
 
 
 # test that:

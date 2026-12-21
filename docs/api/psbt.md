@@ -29,6 +29,10 @@ All amounts below are in satoshis: 100,000,000 satoshis = 1 BTC.
   and a commitment to that output and its index instead of the complete
   transaction. Verification rejects a changed cached amount, script, or index.
   Scope merging keeps this output proof and its transaction hash together.
+  An output index past the previous transaction's outputs raises `PSBTError`
+  wherever the output is used (`InputScope.utxo`, `PSBT.utxo()`, `fee()` and
+  signing, with or without `verify_utxos`); compressed parsing rejects it while
+  parsing.
 
 Matching the txid authenticates the previous transaction's contents. It does not
 prove that the transaction is confirmed or that its output is still unspent;
@@ -38,6 +42,27 @@ In PSBTv2 the outpoint lives in each input scope. `PSBT_IN_PREVIOUS_TXID`,
 `PSBT_IN_OUTPUT_INDEX` and `PSBT_IN_SEQUENCE` may each appear only once, with
 their fixed sizes (32, 4 and 4 bytes); otherwise parsing raises `PSBTError`. A
 duplicate could name one outpoint for the proof check and another for signing.
+
+BIP370's `PSBT_IN_REQUIRED_TIME_LOCKTIME` must be a 4-byte timestamp of at
+least 500000000 and `PSBT_IN_REQUIRED_HEIGHT_LOCKTIME` a 4-byte block height
+from 1 to 499999999; other values raise `PSBTError`. Both are kept in the
+input's `unknown` fields. The lock time that signatures commit to is
+`PSBT_GLOBAL_FALLBACK_LOCKTIME`, or 0 without it; the required lock times are
+not taken into account.
+
+In PSBTv0 and PSBTv2 alike, BIP371's Taproot signatures (`PSBT_IN_TAP_KEY_SIG`,
+`PSBT_IN_TAP_SCRIPT_SIG`) must be 64 or 65 bytes. A `PSBT_IN_TAP_LEAF_SCRIPT`
+key must hold a BIP341 control block of 33 + 32m bytes with m at most 128, and
+its value must end with a leaf version. `PSBT_IN_TAP_INTERNAL_KEY`,
+`PSBT_IN_TAP_MERKLE_ROOT` and `PSBT_OUT_TAP_INTERNAL_KEY` keys have no key
+data, and the Merkle root is 32 bytes. Otherwise parsing raises `PSBTError`.
+
+As BIP174 requires, a key may appear only once in each input and output map; a
+duplicate raises `PSBTError`. BIP32 derivations, global xpubs included, hold a
+4-byte fingerprint and 4 bytes per index, and partial signatures are BIP66
+strict DER signatures followed by a defined sighash type (high S values are
+allowed, as in Bitcoin Core); other values raise `PSBTError`. Compressed
+parsing drops partial signatures and final scripts without checking them.
 
 `InputScope.signing_script` checks redeem/witness-script commitments. These
 checks prevent substituting a script inconsistent with the supplied UTXO, but
@@ -195,11 +220,14 @@ cryptography, access a network, broadcast transactions, or use real funds.
   signature committing to the change, and a PSBTv2 input naming two previous
   txids is rejected.
 - [test_psbt_versions.py](../../tests/tests/test_psbt_versions.py): PSBTv2
-  outpoint fields must be unique, fixed-size and present.
+  outpoint fields must be unique, fixed-size and present, and required lock
+  times must be in range.
 - [test_taproot.py](../../tests/tests/test_taproot.py): Taproot-only PSBTs are
   accepted without previous transactions, mixed inputs and ANYONECANPAY still
   require them, present proofs are still checked, and a false amount or script
-  invalidates every Taproot signature.
+  invalidates every Taproot signature. Taproot signatures, control blocks and
+  Merkle roots must have valid sizes, and the internal key and Merkle root
+  fields no key data.
 
 The evidence tests **pass when they demonstrate unsafe witness-only use through
 the explicit unchecked option**. Separate default-API tests reject both attack
@@ -209,6 +237,6 @@ no earlier signatures.
 From the repository root, after installing the development dependencies:
 
 ```sh
-python -m pytest tests/tests/test_psbt.py tests/tests/test_psbtview.py \
+python -m pytest --no-cov tests/tests/test_psbt.py tests/tests/test_psbtview.py \
   tests/tests/test_taproot.py tests/tests/test_psbt_versions.py
 ```

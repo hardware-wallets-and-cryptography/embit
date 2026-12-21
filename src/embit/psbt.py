@@ -1,5 +1,11 @@
 from collections import OrderedDict
-from .transaction import Transaction, TransactionOutput, TransactionInput, SIGHASH
+from .transaction import (
+    Transaction,
+    TransactionOutput,
+    TransactionInput,
+    SIGHASH,
+    _read_exact,
+)
 from . import compact
 from . import bip32
 from . import ec
@@ -99,60 +105,124 @@ def _validate_global_fields(version, has_tx, fields):
         if key in fields:
             try:
                 count = compact.from_bytes(fields[key])
-            except (ValueError, RuntimeError):
-                count = None
-            if count is None or compact.to_bytes(count) != fields[key]:
+            except ValueError:
+                raise PSBTError("Invalid global count") from None
+            # like every count Bitcoin Core reads with ReadCompactSize()
+            if count > compact.MAX_SIZE:
                 raise PSBTError("Invalid global count")
 
 
 def ser_string(stream, s: bytes) -> int:
-    return stream.write(compact.to_bytes(len(s))) + stream.write(s)
+    res = stream.write(compact.to_bytes(len(s))) + stream.write(s)  # type: int
+    return res
 
 
 def read_string(stream) -> bytes:
-    l = compact.read_from(stream)
-    s = stream.read(l)
-    if len(s) != l:
-        raise PSBTError("Failed to read %d bytes" % l)
+    size = compact.read_size(stream)
+    s = stream.read(size)  # type: bytes
+    if len(s) != size:
+        raise PSBTError("Failed to read %d bytes" % size)
     return s
 
 
 def skip_string(stream) -> int:
-    l = compact.read_from(stream)
-    stream.seek(l, 1)
-    return len(compact.to_bytes(l)) + l
+    size = compact.read_size(stream)
+    stream.seek(size, 1)
+    return len(compact.to_bytes(size)) + size
+
+
+# nLockTime values below this are block heights, the others Unix timestamps
+_LOCKTIME_THRESHOLD = 500000000
+
+
+def _check_required_locktime(key: bytes, value: bytes):
+    """BIP370: PSBT_IN_REQUIRED_TIME_LOCKTIME (0x11) holds a timestamp and
+    PSBT_IN_REQUIRED_HEIGHT_LOCKTIME (0x12) a non-zero block height."""
+    if len(value) != 4:
+        raise PSBTError("Invalid required locktime length")
+    locktime = int.from_bytes(value, "little")
+    if key == b"\x11":
+        valid = locktime >= _LOCKTIME_THRESHOLD
+    else:
+        valid = 0 < locktime < _LOCKTIME_THRESHOLD
+    if not valid:
+        raise PSBTError("Invalid required locktime")
+
+
+def _check_taproot_sig(value: bytes):
+    """BIP371: a Schnorr signature, with or without a sighash type byte."""
+    if len(value) != 64 and len(value) != 65:
+        raise PSBTError("Invalid taproot signature length")
+
+
+def _check_partial_sig(sig: bytes):
+    """BIP174: a DER signature and its sighash type, checked as Bitcoin Core's
+    CheckSignatureEncoding() with DERSIG and STRICTENC: BIP66 strict DER and a
+    defined sighash type. High S values are allowed, as in Core."""
+    n = len(sig)
+    # 30 <len> 02 <len R> <R> 02 <len S> <S> <sighash>
+    valid = 9 <= n <= 73 and sig[0] == 0x30 and sig[1] == n - 3
+    if valid:
+        len_r = sig[3]
+        valid = 5 + len_r < n and len_r + sig[5 + len_r] + 7 == n
+    if valid:
+        for start, length in ((4, len_r), (6 + len_r, sig[5 + len_r])):
+            # a positive integer in its shortest encoding
+            if sig[start - 2] != 0x02 or length == 0 or sig[start] & 0x80:
+                valid = False
+            elif length > 1 and sig[start] == 0 and not sig[start + 1] & 0x80:
+                valid = False
+    # SIGHASH_ALL, NONE or SINGLE, with or without ANYONECANPAY
+    if not valid or (sig[-1] & 0x7F) not in (1, 2, 3):
+        raise PSBTError("Invalid partial signature encoding")
+
+
+def _read_tap_derivation(value: bytes):
+    """Parses a Taproot BIP32 derivation value: (leaf hashes, DerivationPath)."""
+    stream = BytesIO(value)
+    leaf_hashes = []
+    # every hash is read before the next one, so the count can't exceed the value
+    for _ in range(compact.read_size(stream)):
+        leaf = stream.read(32)
+        if len(leaf) != 32:
+            raise PSBTError("Invalid length of taproot leaf hashes")
+        leaf_hashes.append(leaf)
+    return leaf_hashes, DerivationPath.read_from(stream)
 
 
 class DerivationPath(EmbitBase):
-    def __init__(self, fingerprint: bytes, derivation: list):
+    def __init__(self, fingerprint: bytes, derivation: list[int]):
         self.fingerprint = fingerprint
         self.derivation = derivation
 
     def write_to(self, stream) -> int:
-        r = stream.write(self.fingerprint)
+        r = stream.write(self.fingerprint)  # type: int
         for idx in self.derivation:
             r += stream.write(idx.to_bytes(4, "little"))
         return r
 
     @classmethod
     def read_from(cls, stream):
+        # BIP174: a 4-byte fingerprint and 4 bytes per index
         fingerprint = stream.read(4)
+        if len(fingerprint) != 4:
+            raise PSBTError("Invalid derivation path length")
         derivation = []
         while True:
             r = stream.read(4)
             if len(r) == 0:
                 break
             if len(r) < 4:
-                raise PSBTError("Invalid length")
+                raise PSBTError("Invalid derivation path length")
             derivation.append(int.from_bytes(r, "little"))
         return cls(fingerprint, derivation)
 
 
 class PSBTScope(EmbitBase):
-    V2_FIELDS = ()
+    V2_FIELDS = ()  # type: tuple[bytes, ...]
 
-    def __init__(self, unknown: dict = {}):
-        self.unknown = unknown
+    def __init__(self, unknown: dict[bytes, bytes] | None = None):
+        self.unknown = {} if unknown is None else unknown
         self.parse_unknowns()
 
     def write_to(self, stream, skip_separator=False, **kwargs) -> int:
@@ -213,40 +283,53 @@ class InputScope(PSBTScope):
     # PSBT_IN_PREVIOUS_TXID, PSBT_IN_OUTPUT_INDEX, PSBT_IN_SEQUENCE value sizes
     OUTPOINT_FIELD_SIZES = {b"\x0e": 32, b"\x0f": 4, b"\x10": 4}
 
-    def __init__(self, unknown: dict = {}, vin=None, compress=CompressMode.KEEP_ALL):
+    def __init__(
+        self,
+        unknown: dict[bytes, bytes] | None = None,
+        vin=None,
+        compress=CompressMode.KEEP_ALL,
+    ):
         self.compress = compress
-        self.txid = None
-        self.vout = None
-        self.sequence = None
+        self.txid = None  # type: bytes | None
+        self.vout = None  # type: int | None
+        self.sequence = None  # type: int | None
         # outpoint keys parsed so far; a vin argument doesn't count
-        self._outpoint_keys = set()
+        self._outpoint_keys = set()  # type: set[bytes]
         if vin is not None:
             self.txid = vin.txid
             self.vout = vin.vout
             self.sequence = vin.sequence
-        self.unknown = unknown
-        self.non_witness_utxo = None
-        self.witness_utxo = None
-        self._utxo = None
-        self._txhash = None
+        self.unknown = {} if unknown is None else unknown
+        self.non_witness_utxo = None  # type: Transaction | None
+        self.witness_utxo = None  # type: TransactionOutput | None
+        self._utxo = None  # type: TransactionOutput | None
+        self._txhash = None  # type: bytes | None
         self._utxo_commitment = b""
         self._verified = False
-        self.partial_sigs = OrderedDict()
-        self.sighash_type = None
-        self.redeem_script = None
-        self.witness_script = None
-        self.bip32_derivations = OrderedDict()
+        self.partial_sigs = OrderedDict()  # type: OrderedDict[ec.PublicKey, bytes]
+        self.sighash_type = None  # type: int | None
+        self.redeem_script = None  # type: Script | None
+        self.witness_script = None  # type: Script | None
+        self.bip32_derivations = (
+            OrderedDict()
+        )  # type: OrderedDict[ec.PublicKey, DerivationPath]
 
         # tuples of ([leaf_hashes], DerivationPath)
-        self.taproot_bip32_derivations = OrderedDict()
-        self.taproot_internal_key = None
-        self.taproot_merkle_root = None
-        self.taproot_key_sig = None
-        self.taproot_sigs = OrderedDict()
-        self.taproot_scripts = OrderedDict()
+        self.taproot_bip32_derivations = (
+            OrderedDict()
+        )  # type: OrderedDict[ec.PublicKey, tuple[list[bytes], DerivationPath]]
+        self.taproot_internal_key = None  # type: ec.PublicKey | None
+        self.taproot_merkle_root = None  # type: bytes | None
+        self.taproot_key_sig = None  # type: bytes | None
+        # signatures by (key, leaf hash), and scripts with their leaf version
+        # by control block
+        self.taproot_sigs = (
+            OrderedDict()
+        )  # type: OrderedDict[tuple[ec.PublicKey, bytes], bytes]
+        self.taproot_scripts = OrderedDict()  # type: OrderedDict[bytes, bytes]
 
-        self.final_scriptsig = None
-        self.final_scriptwitness = None
+        self.final_scriptsig = None  # type: Script | None
+        self.final_scriptwitness = None  # type: Witness | None
         self.parse_unknowns()
 
     def clear_metadata(self, compress=CompressMode.CLEAR_ALL):
@@ -294,7 +377,8 @@ class InputScope(PSBTScope):
         self.witness_script = other.witness_script or self.witness_script
         self.bip32_derivations.update(other.bip32_derivations)
         self.taproot_bip32_derivations.update(other.taproot_bip32_derivations)
-        self.taproot_internal_key = other.taproot_internal_key
+        if other.taproot_internal_key is not None:
+            self.taproot_internal_key = other.taproot_internal_key
         self.taproot_merkle_root = other.taproot_merkle_root or self.taproot_merkle_root
         self.taproot_key_sig = other.taproot_key_sig or self.taproot_key_sig
         self.taproot_sigs.update(other.taproot_sigs)
@@ -304,19 +388,25 @@ class InputScope(PSBTScope):
 
     @property
     def vin(self):
-        return TransactionInput(
-            self.txid, self.vout, sequence=(self.sequence or 0xFFFFFFFF)
-        )
+        # a sequence of 0 is valid; only a missing one defaults to final
+        sequence = 0xFFFFFFFF if self.sequence is None else self.sequence
+        return TransactionInput(self.txid, self.vout, sequence=sequence)
 
     @property
     def utxo(self):
         return (
             self._utxo
             or self.witness_utxo
-            or (
-                self.non_witness_utxo.vout[self.vout] if self.non_witness_utxo else None
-            )
+            or (self._spent_output() if self.non_witness_utxo else None)
         )
+
+    def _spent_output(self):
+        """The output of non_witness_utxo that this input spends"""
+        tx = self.non_witness_utxo
+        # as Bitcoin Core's PSBTInput::GetUTXO(), check the index first
+        if tx is None or self.vout is None or not 0 <= self.vout < len(tx.vout):
+            raise PSBTError("Previous output index out of range")
+        return tx.vout[self.vout]
 
     @property
     def script_pubkey(self):
@@ -366,12 +456,13 @@ class InputScope(PSBTScope):
         For legacy txs we need to verify it to calculate fee.
         """
         self._verified = False
-        if self.non_witness_utxo or self._txhash:
-            txid = (
-                bytes(reversed(self._txhash))
-                if self._txhash
-                else self.non_witness_utxo.txid()
-            )
+        if self._txhash:
+            txid = bytes(reversed(self._txhash))
+        elif self.non_witness_utxo:
+            txid = self.non_witness_utxo.txid()
+        else:
+            txid = None
+        if txid is not None:
             if self.txid == txid:
                 if self.vout is None or self.vout < 0 or self.vout > 0xFFFFFFFF:
                     raise PSBTError("Invalid previous output index")
@@ -386,9 +477,7 @@ class InputScope(PSBTScope):
                 ):
                     raise PSBTError("Previous output index out of range")
                 previous_output = (
-                    self._utxo
-                    if self._utxo is not None
-                    else self.non_witness_utxo.vout[self.vout]
+                    self._utxo if self._utxo is not None else self._spent_output()
                 )
                 if (
                     self.witness_utxo is not None
@@ -412,10 +501,11 @@ class InputScope(PSBTScope):
         if k[0] == 0x00:
             if len(k) != 1:
                 raise PSBTError("Invalid non-witness utxo key")
-            elif self.non_witness_utxo is not None:
+            # compressed, only its output and hash are kept
+            elif self.non_witness_utxo is not None or self._txhash is not None:
                 raise PSBTError("Duplicated utxo value")
             else:
-                length = compact.read_from(stream)
+                length = compact.read_size(stream)
                 value_stream = _BoundedReader(stream, length)
                 # we verified and saved utxo
                 if self.compress and self.txid and self.vout is not None:
@@ -451,6 +541,7 @@ class InputScope(PSBTScope):
             if pub in self.partial_sigs:
                 raise PSBTError("Duplicated partial sig")
             else:
+                _check_partial_sig(v)
                 self.partial_sigs[pub] = v
         # hash type
         elif k[0] == 0x03:
@@ -532,6 +623,7 @@ class InputScope(PSBTScope):
                 raise PSBTError("Invalid taproot key signature key")
             if self.taproot_key_sig is not None:
                 raise PSBTError("Duplicated taproot key signature")
+            _check_taproot_sig(v)
             self.taproot_key_sig = v
 
         # PSBT_IN_TAP_SCRIPT_SIG
@@ -542,11 +634,19 @@ class InputScope(PSBTScope):
             leaf = k[33:]
             if (pub, leaf) in self.taproot_sigs:
                 raise PSBTError("Duplicated taproot sig")
+            _check_taproot_sig(v)
             self.taproot_sigs[(pub, leaf)] = v
 
         # PSBT_IN_TAP_LEAF_SCRIPT
         elif k[0] == 0x15:
             control_block = k[1:]
+            # BIP341: 33 + 32m bytes for a Merkle path of m <= 128 hashes
+            size = len(control_block)
+            if size < 33 or size > 33 + 32 * 128 or (size - 33) % 32:
+                raise PSBTError("Invalid taproot control block length")
+            # the script is followed by its leaf version
+            if len(v) == 0:
+                raise PSBTError("Missing taproot leaf version")
             if control_block in self.taproot_scripts:
                 raise PSBTError("Duplicated taproot script")
             self.taproot_scripts[control_block] = v
@@ -554,24 +654,32 @@ class InputScope(PSBTScope):
         # PSBT_IN_TAP_BIP32_DERIVATION
         elif k[0] == 0x16:
             pub = ec.PublicKey.from_xonly(k[1:])
-            if pub not in self.taproot_bip32_derivations:
-                b = BytesIO(v)
-                num_leaf_hashes = compact.read_from(b)
-                leaf_hashes = [b.read(32) for i in range(num_leaf_hashes)]
-                if not all([len(leaf) == 32 for leaf in leaf_hashes]):
-                    raise PSBTError("Invalid length of taproot leaf hashes")
-                der = DerivationPath.read_from(b)
-                self.taproot_bip32_derivations[pub] = (leaf_hashes, der)
+            if pub in self.taproot_bip32_derivations:
+                raise PSBTError("Duplicated taproot derivation path")
+            self.taproot_bip32_derivations[pub] = _read_tap_derivation(v)
 
         # PSBT_IN_TAP_INTERNAL_KEY
         elif k[0] == 0x17:
+            if len(k) != 1:
+                raise PSBTError("Invalid taproot internal key key")
+            if self.taproot_internal_key is not None:
+                raise PSBTError("Duplicated taproot internal key")
             self.taproot_internal_key = ec.PublicKey.from_xonly(v)
 
         # PSBT_IN_TAP_MERKLE_ROOT
         elif k[0] == 0x18:
+            if len(k) != 1:
+                raise PSBTError("Invalid taproot merkle root key")
+            if self.taproot_merkle_root is not None:
+                raise PSBTError("Duplicated taproot merkle root")
+            if len(v) != 32:
+                raise PSBTError("Invalid taproot merkle root length")
             self.taproot_merkle_root = v
 
         else:
+            # BIP370 required locktimes are kept as unknown fields
+            if k == b"\x11" or k == b"\x12":
+                _check_required_locktime(k, v)
             if k in self.unknown:
                 raise PSBTError("Duplicated key")
             self.unknown[k] = v
@@ -666,19 +774,30 @@ class InputScope(PSBTScope):
 class OutputScope(PSBTScope):
     V2_FIELDS = (b"\x03", b"\x04")
 
-    def __init__(self, unknown: dict = {}, vout=None, compress=CompressMode.KEEP_ALL):
+    def __init__(
+        self,
+        unknown: dict[bytes, bytes] | None = None,
+        vout=None,
+        compress=CompressMode.KEEP_ALL,
+    ):
         self.compress = compress
-        self.value = None
-        self.script_pubkey = None
+        self.value = None  # type: int | None
+        self.script_pubkey = None  # type: Script | None
+        # amount and script keys parsed so far; a vout argument doesn't count
+        self._v2_keys = set()  # type: set[bytes]
         if vout is not None:
             self.value = vout.value
             self.script_pubkey = vout.script_pubkey
-        self.unknown = unknown
-        self.redeem_script = None
-        self.witness_script = None
-        self.bip32_derivations = OrderedDict()
-        self.taproot_bip32_derivations = OrderedDict()
-        self.taproot_internal_key = None
+        self.unknown = {} if unknown is None else unknown
+        self.redeem_script = None  # type: Script | None
+        self.witness_script = None  # type: Script | None
+        self.bip32_derivations = (
+            OrderedDict()
+        )  # type: OrderedDict[ec.PublicKey, DerivationPath]
+        self.taproot_bip32_derivations = (
+            OrderedDict()
+        )  # type: OrderedDict[ec.PublicKey, tuple[list[bytes], DerivationPath]]
+        self.taproot_internal_key = None  # type: ec.PublicKey | None
         self.parse_unknowns()
 
     def clear_metadata(self, compress=CompressMode.CLEAR_ALL):
@@ -700,7 +819,8 @@ class OutputScope(PSBTScope):
         self.witness_script = other.witness_script or self.witness_script
         self.bip32_derivations.update(other.bip32_derivations)
         self.taproot_bip32_derivations.update(other.taproot_bip32_derivations)
-        self.taproot_internal_key = other.taproot_internal_key
+        if other.taproot_internal_key is not None:
+            self.taproot_internal_key = other.taproot_internal_key
 
     @property
     def vout(self):
@@ -738,26 +858,32 @@ class OutputScope(PSBTScope):
             else:
                 self.bip32_derivations[pub] = DerivationPath.parse(v)
 
-        elif k == b"\x03":
-            self.value = int.from_bytes(v, "little")
-        elif k == b"\x04":
-            self.script_pubkey = Script(v)
+        # PSBTv2 amount and script: one value each, as PSBTView reads them
+        elif k == b"\x03" or k == b"\x04":
+            if k in self._v2_keys:
+                raise PSBTError("Duplicated output amount or script")
+            if k == b"\x04":
+                self.script_pubkey = Script(v)
+            elif len(v) != 8:
+                raise PSBTError("Invalid output amount length")
+            else:
+                self.value = int.from_bytes(v, "little")
+            self._v2_keys.add(k)
 
         # PSBT_OUT_TAP_INTERNAL_KEY
         elif k[0] == 0x05:
+            if len(k) != 1:
+                raise PSBTError("Invalid taproot internal key key")
+            if self.taproot_internal_key is not None:
+                raise PSBTError("Duplicated taproot internal key")
             self.taproot_internal_key = ec.PublicKey.from_xonly(v)
 
         # PSBT_OUT_TAP_BIP32_DERIVATION
         elif k[0] == 0x07:
             pub = ec.PublicKey.from_xonly(k[1:])
-            if pub not in self.taproot_bip32_derivations:
-                b = BytesIO(v)
-                num_leaf_hashes = compact.read_from(b)
-                leaf_hashes = [b.read(32) for i in range(num_leaf_hashes)]
-                if not all([len(leaf) == 32 for leaf in leaf_hashes]):
-                    raise PSBTError("Invalid length of taproot leaf hashes")
-                der = DerivationPath.read_from(b)
-                self.taproot_bip32_derivations[pub] = (leaf_hashes, der)
+            if pub in self.taproot_bip32_derivations:
+                raise PSBTError("Duplicated taproot derivation path")
+            self.taproot_bip32_derivations[pub] = _read_tap_derivation(v)
 
         else:
             if k in self.unknown:
@@ -818,8 +944,10 @@ class PSBT(EmbitBase):
     TX_CLS = Transaction
     # Accept witness-only UTXOs when every signature commits to all amounts
     _WITNESS_ONLY_TAPROOT = True
+    # Every PSBTv2 output must have PSBT_OUT_AMOUNT and PSBT_OUT_SCRIPT
+    _V2_OUTPUT_FIELDS_REQUIRED = True
 
-    def __init__(self, tx=None, unknown={}, version=None):
+    def __init__(self, tx=None, unknown=None, version=None):
         self.version = version  # None for v0
         self.inputs = []
         self.outputs = []
@@ -829,7 +957,7 @@ class PSBT(EmbitBase):
         if tx is not None:
             self.parse_tx(tx)
 
-        self.unknown = unknown
+        self.unknown = {} if unknown is None else unknown
         self.xpubs = OrderedDict()
         self.parse_unknowns()
 
@@ -862,7 +990,7 @@ class PSBT(EmbitBase):
         return all([inp.is_verified for inp in self.inputs])
 
     def verify(self, ignore_missing=False):
-        for i, inp in enumerate(self.inputs):
+        for inp in self.inputs:
             inp.verify(ignore_missing)
         return self.is_verified
 
@@ -871,10 +999,7 @@ class PSBT(EmbitBase):
             return self.inputs[i].utxo
         if not (self.inputs[i].witness_utxo or self.inputs[i].non_witness_utxo):
             raise PSBTError("Missing previous utxo on input %d" % i)
-        return (
-            self.inputs[i].witness_utxo
-            or self.inputs[i].non_witness_utxo.vout[self.inputs[i].vout]
-        )
+        return self.inputs[i].witness_utxo or self.inputs[i]._spent_output()
 
     def _verify_utxos(self, sighash=None):
         """Check input UTXOs before fee approval or signing.
@@ -907,7 +1032,7 @@ class PSBT(EmbitBase):
 
     def write_to(self, stream) -> int:
         # magic bytes
-        r = stream.write(self.MAGIC)
+        r = stream.write(self.MAGIC)  # type: int
         if self.version != 2:
             # unsigned tx flag
             r += stream.write(b"\x01\x00")
@@ -968,6 +1093,26 @@ class PSBT(EmbitBase):
             return cls.from_base64(s, compress=compress)
 
     @classmethod
+    def _parse_global_tx(cls, value):
+        """Parse PSBT_GLOBAL_UNSIGNED_TX.
+
+        BIP174 serializes it without witnesses, so a zero input count is
+        not the segwit marker, as Transaction.parse() would take it.
+        """
+        stream = BytesIO(value)
+        version = int.from_bytes(_read_exact(stream, 4), "little")
+        vin = []
+        for _ in range(compact.read_size(stream)):
+            vin.append(TransactionInput.read_from(stream))
+        vout = []
+        for _ in range(compact.read_size(stream)):
+            vout.append(TransactionOutput.read_from(stream))
+        locktime = int.from_bytes(_read_exact(stream, 4), "little")
+        if stream.read(1):
+            raise PSBTError("Unexpected data after the global transaction")
+        return cls.TX_CLS(version=version, vin=vin, vout=vout, locktime=locktime)
+
+    @classmethod
     def read_from(cls, stream, compress=CompressMode.KEEP_ALL):
         """
         Compress flag allows to load and verify non_witness_utxo
@@ -990,7 +1135,7 @@ class PSBT(EmbitBase):
             # tx
             if key == b"\x00":
                 if tx is None:
-                    tx = cls.TX_CLS.parse(value)
+                    tx = cls._parse_global_tx(value)
                     # BIP-174: the global transaction must be unsigned
                     for inp in tx.vin:
                         if len(inp.script_sig.data) > 0:
@@ -1015,7 +1160,29 @@ class PSBT(EmbitBase):
                 unknown[key] = value
 
         _validate_global_fields(version, tx is not None, unknown)
+        if tx is None:
+            # PSBTv2 counts are only declared: scopes are created as they are
+            # read, so a large count fails at the end of the stream instead
+            # of allocating a scope per declared input or output first
+            num_inputs = compact.from_bytes(unknown.pop(b"\x04"))
+            num_outputs = compact.from_bytes(unknown.pop(b"\x05"))
         psbt = cls(tx, unknown, version=version)
+        if tx is None:
+            vin, vout = cls.PSBTIN_CLS().vin, cls.PSBTOUT_CLS().vout
+            for _ in range(num_inputs):
+                psbt.inputs.append(
+                    cls.PSBTIN_CLS.read_from(
+                        stream, compress=compress, vin=vin, version=version
+                    )
+                )
+            for _ in range(num_outputs):
+                psbt.outputs.append(
+                    cls.PSBTOUT_CLS.read_from(
+                        stream, compress=compress, vout=vout, version=version
+                    )
+                )
+            cls._check_v2_scopes(psbt)
+            return psbt
         # input scopes
         for i, vin in enumerate(psbt.tx.vin):
             psbt.inputs[i] = cls.PSBTIN_CLS.read_from(
@@ -1027,6 +1194,18 @@ class PSBT(EmbitBase):
                 stream, compress=compress, vout=vout, version=version
             )
         return psbt
+
+    @classmethod
+    def _check_v2_scopes(cls, psbt):
+        """BIP370: inputs need their outpoint, outputs their amount and script."""
+        for i, inp in enumerate(psbt.inputs):
+            if inp.txid is None or inp.vout is None:
+                raise PSBTError("Missing previous outpoint in input %d" % i)
+        if not cls._V2_OUTPUT_FIELDS_REQUIRED:
+            return
+        for i, out in enumerate(psbt.outputs):
+            if out.value is None or out.script_pubkey is None:
+                raise PSBTError("Missing amount or script in output %d" % i)
 
     def parse_unknowns(self):
         for k in list(self.unknown):
@@ -1132,7 +1311,7 @@ class PSBT(EmbitBase):
         # negate if necessary
         pub = ec.PublicKey.from_xonly(key.xonly())
         # iterate over leafs and sign
-        for ctrl, sc in inp.taproot_scripts.items():
+        for sc in inp.taproot_scripts.values():
             if pub.xonly() not in sc:
                 continue
             leaf_version = sc[-1]
@@ -1282,7 +1461,7 @@ class PSBT(EmbitBase):
                     verify_utxos=False,
                 )
                 # sign with all derived keys
-                for prv, pub in derived_keypairs:
+                for prv, _pub in derived_keypairs:
                     counter += self.sign_input_with_tapkey(
                         prv,
                         i,
@@ -1300,13 +1479,20 @@ class PSBT(EmbitBase):
             sc = inp.signing_script
 
             # check if root itself is included in the script
+            root_signed = False
             if sec in sc.data or pkh in sc.data:
-                sig = root.sign(h)
+                # a descriptor key has no sign(): use its private key
+                signer = root.private_key if hasattr(root, "origin") else root
+                sig = signer.sign(h)
                 # sig plus sighash flag
                 inp.partial_sigs[rootpub] = sig.serialize() + bytes([inp_sighash])
                 counter += 1
+                root_signed = True
 
             for prv, pub in derived_keypairs:
+                # the root's own key, also listed in the derivations: signed above
+                if root_signed and pub == rootpub:
+                    continue
                 if (
                     pub.sec() not in sc.data
                     and hashes.hash160(pub.sec()) not in sc.data
