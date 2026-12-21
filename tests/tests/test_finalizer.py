@@ -7,9 +7,13 @@ from .data.finalizer import DATA
 
 class FinalizerTest(TestCase):
     def test_finalize(self):
-        """
-        Test we can finalize signed psbt with different tx types
-        and finalization of unsigned txs returns None
+        """Finalize signed PSBTs of each type; unsigned ones finalize to None.
+
+        Every vector input carries its previous transaction, so descriptor
+        signing passes the default UTXO checks without an opt-out.
+
+        Breaking change: sign_with() defaults to verify_utxos=True; PSBTs without
+        non_witness_utxo for SegWit v0 inputs would now raise.
         """
         for dstr, psbts in DATA.items():
             desc = Descriptor.from_string(dstr)

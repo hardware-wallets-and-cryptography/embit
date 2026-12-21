@@ -6,6 +6,7 @@ from embit.descriptor.checksum import add_checksum
 from embit.bip32 import HDKey
 from embit.networks import NETWORKS
 from embit.psbt import PSBT
+from embit.transaction import Transaction
 
 wallet_prefix = "test" + random.randint(0, 0xFFFFFFFF).to_bytes(4, "big").hex()
 root = HDKey.from_string(
@@ -23,6 +24,14 @@ class PSBTTest(TestCase):
     """Complete tests with Core on regtest - should catch problems with signing of transactions"""
 
     def sign_with_descriptor(self, d1, d2, root):
+        """Sign a Core-funded PSBT with embit; Core must finalize and accept it.
+
+        Core does not always include non_witness_utxo for SegWit inputs, so the
+        test adds each previous transaction from the wallet before signing.
+
+        Breaking change: sign_with() defaults to verify_utxos=True and raises
+        without non_witness_utxo; callers must supply previous transactions.
+        """
         rpc = daemon.rpc
         wname = random_wallet_name()
         # to derive addresses
@@ -73,6 +82,9 @@ class PSBTTest(TestCase):
         psbt.sign_with(root)
         final = rpc.finalizepsbt(str(psbt))
         self.assertTrue(final["complete"])
+        for inp in psbt.inputs:
+            previous = w.gettransaction(inp.txid.hex(), True)
+            inp.non_witness_utxo = Transaction.from_string(previous["hex"])
         # test accept
         res = rpc.testmempoolaccept([final["hex"]])
         self.assertTrue(res[0]["allowed"])
